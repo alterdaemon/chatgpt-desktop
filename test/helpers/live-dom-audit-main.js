@@ -21,12 +21,14 @@ const path = require("path");
 const { app, nativeTheme } = require("electron");
 const { REQUIRED_ANCHORS } = require("./live-anchors");
 const { COMPOSER_SELECTOR, inspectLiveReadiness } = require("./live-composer");
+const { observeLiveUserAgent } = require("./live-user-agent");
 
 const projectRoot = path.join(__dirname, "..", "..");
 const outPath = process.env.AUDIT_OUT;
 const cssPath = process.env.AUDIT_CSS;
 const themes = (process.env.AUDIT_THEMES || "light").split(",").map((t) => t.trim()).filter(Boolean);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 
 // ---- runs inside the page ---------------------------------------------------------------------
 function auditPage(anchors, withCss) {
@@ -209,7 +211,8 @@ async function waitReady(wc, timeoutMs) {
 function activeTranscript() {
   return [...document.querySelectorAll("main [data-app-action-timeline-scroll]")].find(element => {
     const rect = element.getBoundingClientRect();
-    if (!rect.width || !rect.height) return false;
+    if (rect.width <= 6 || rect.height <= 6 || rect.bottom < 0 || rect.right < 0 || rect.top > innerHeight || rect.left > innerWidth) return false;
+    if (element.closest("[inert]") || element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true" || getComputedStyle(element).pointerEvents === "none") return false;
     for (let current = element; current; current = current.parentElement) {
       const style = getComputedStyle(current);
       if (style.display === "none" || style.visibility === "hidden" || +style.opacity <= .01 || current.getAttribute("aria-hidden") === "true") return false;
@@ -246,7 +249,7 @@ async function switchConversation(wc, index) {
   throw new Error("conversation-navigation-not-rendered");
 }
 
-async function auditEdges(wc) {
+async function auditEdges(wc, progress) {
   const window = wc.getOwnerBrowserWindow();
   const bounds = window.getBounds();
   const zoom = wc.getZoomFactor();
@@ -258,7 +261,9 @@ async function auditEdges(wc) {
       const style = getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || +style.opacity <= .01 || el.getAttribute("aria-hidden") === "true") nativeAvailable = false;
     }
-    return { scrollable: Boolean(target && target.scrollHeight - target.clientHeight > 8),
+    return { hydrated: Boolean(target?.querySelector("[data-message-author-role='user'], [data-conversation-role='user']") &&
+        target?.querySelector("[data-message-author-role='assistant'], [data-conversation-role='assistant']")),
+      scrollable: Boolean(target && target.scrollHeight - target.clientHeight > 8),
       atTop: Boolean(target && target.scrollTop <= 1),
       atBottom: Boolean(target && Math.abs(target.scrollHeight - target.clientHeight - target.scrollTop) <= 1.5),
       nativeAvailable, clicks: window.__edgeAuditClicks || 0, topCalls: window.__edgeAuditTopCalls || 0 };
@@ -266,36 +271,54 @@ async function auditEdges(wc) {
   const wait = async predicate => {
     const deadline = Date.now() + 10000;
     let state;
-    do { state = await inspect(); if (predicate(state)) return state; await sleep(100); } while (Date.now() < deadline);
+    do { state = await inspect(); progress.state = state; if (predicate(state)) return state; await sleep(100); } while (Date.now() < deadline);
     throw new Error("conversation-edge-check-failed");
   };
   try {
-    // Make a real short conversation overflow without changing its DOM or sending
-    // another prompt. The ordinary layout/theme audit has already completed.
-    window.setSize(bounds.width, 640);
-    wc.setZoomFactor(3);
-    await sleep(1000);
+    // The route and empty scroller can mount before the stored turns arrive.
+    // Establish real conversation content before deciding whether it needs zoom.
+    progress.stage = "conversation-ready";
+    await wait(state => state.hydrated);
+    // Only short chats need a layout adjustment to exercise real scrolling.
+    // Reflowing an already-long chat can trigger the site's own asynchronous
+    // scroll restoration while the edge commands are being measured.
+    if (!(await inspect()).scrollable) {
+      window.setSize(bounds.width, 640);
+      wc.setZoomFactor(3);
+      await sleep(1000);
+    }
     await run(wc, `(() => {
       const target = (${activeTranscript})();
       if (!target) throw new Error("transcript-unavailable");
       document.activeElement?.blur(); window.getSelection()?.removeAllRanges();
+      // The preceding native sidebar click leaves the pointer over that list.
+      // Give the transcript explicit focus, as the SPA fixture does, so gg/G
+      // test conversation edges rather than the correct sidebar-key context.
+      target.focus({ preventScroll: true });
+      if (document.activeElement !== target) throw new Error("transcript-focus-unavailable");
       target.scrollTo({ top: target.scrollHeight, behavior: "instant" });
       window.__edgeAuditClicks = 0;
       window.__edgeAuditListener = event => { if (event.target.closest('main button[aria-label="Scroll to bottom"]')) window.__edgeAuditClicks++; };
       document.addEventListener("click", window.__edgeAuditListener, true);
     })()`);
+    progress.stage = "initial-bottom";
     await wait(state => state.scrollable && state.atBottom);
+    progress.stage = "first-top";
     await press(wc, "g"); await press(wc, "g");
     await wait(state => state.atTop && state.nativeAvailable);
     await sleep(100);
+    progress.stage = "top-settle";
     const settledCalls = (await inspect()).topCalls;
     await sleep(800);
     const settled = await inspect();
-    if (!settled.atTop || settled.topCalls !== settledCalls) throw new Error("conversation-top-feedback");
+    if (!settled.atTop || settled.topCalls !== settledCalls) { progress.state = settled; throw new Error("conversation-top-feedback"); }
+    progress.stage = "native-bottom";
     await press(wc, "G", ["shift"]);
     await wait(state => state.atBottom && state.clicks === 1);
+    progress.stage = "second-top";
     await press(wc, "g"); await press(wc, "g");
     await wait(state => state.atTop && state.nativeAvailable);
+    progress.stage = "shifted-bottom";
     await press(wc, "g"); await press(wc, "g", ["shift"]);
     await wait(state => state.atBottom && state.clicks === 2);
     return { fromExactBottom: true, nativeClicks: 1, shiftedNativeClicks: 1, topSettled: true, fullHistoryExhaustionVerified: false };
@@ -314,7 +337,7 @@ function finish(result, code) {
 }
 
 // Audits the current page for every requested theme, then measures hints and scrolling once.
-async function auditRoute(wc, route, css) {
+async function auditRoute(wc, route, css, progress) {
   const anchors = route === "conversation"
     ? { ...REQUIRED_ANCHORS.common, ...REQUIRED_ANCHORS.conversation }
     : { ...REQUIRED_ANCHORS.common, ...REQUIRED_ANCHORS.home };
@@ -350,7 +373,7 @@ async function auditRoute(wc, route, css) {
   await press(wc, "Escape");
 
   if (route === "conversation") {
-    result.edges = await auditEdges(wc);
+    result.edges = await auditEdges(wc, progress);
   }
 
   // Scrolling by pointer: hover the sidebar list and press j, then check which region moved.
@@ -372,7 +395,7 @@ async function auditRoute(wc, route, css) {
 app.on("browser-window-created", (_event, win) => {
   const wc = win.webContents;
   (async () => {
-    const result = { startedAt: new Date().toISOString(), routes: [] };
+    const result = { startedAt: new Date().toISOString(), routes: [], progress: { stage: "readiness" } };
     try {
       await sleep(8000);
       const state = await waitReady(wc, 75000);
@@ -382,6 +405,8 @@ app.on("browser-window-created", (_event, win) => {
         finish(result, state.challenge ? 3 : 2);
         return;
       }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(result, 4); return; }
       await sleep(3000);
 
       let css = "";
@@ -391,7 +416,8 @@ app.on("browser-window-created", (_event, win) => {
         await sleep(600);
       }
 
-      result.routes.push(await auditRoute(wc, "home", css));
+      result.progress.stage = "home";
+      result.routes.push(await auditRoute(wc, "home", css, result.progress));
 
       if (process.env.AUDIT_CONVERSATION === "1") {
         const available = await run(wc, `(() => {
@@ -409,6 +435,8 @@ app.on("browser-window-created", (_event, win) => {
         if (available < 3) throw new Error("conversation-navigation-precondition");
         result.chatSwitches = [];
         for (const index of [0, 1, 2, 0]) {
+          result.progress.stage = "navigation";
+          result.progress.switchOrdinal = result.chatSwitches.length + 1;
           await switchConversation(wc, index);
           const identity = await run(wc, `(() => {
             const state = window.__edgeAuditNavigation;
@@ -417,20 +445,24 @@ app.on("browser-window-created", (_event, win) => {
               sameController: state.controller === window.__chatgptDesktopVimiumNavigation, visited: state.visited.size };
           })()`);
           if (result.chatSwitches.length === 0) {
-            const route = await auditRoute(wc, "conversation", css);
+            const route = await auditRoute(wc, "conversation", css, result.progress);
             result.routes.push(route);
             result.chatSwitches.push({ ...identity, ...route.edges });
           } else {
             await press(wc, "Escape");
-            result.chatSwitches.push({ ...identity, ...await auditEdges(wc) });
+            result.chatSwitches.push({ ...identity, ...await auditEdges(wc, result.progress) });
           }
         }
         await run(wc, "delete window.__edgeAuditNavigation; delete window.__edgeAuditDocument");
       }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(result, 4); return; }
       finish(result, 0);
-    } catch {
+    } catch (error) {
       // Navigation errors can embed private conversation URLs. Never persist them.
       result.error = "audit-operation-failed";
+      const categories = ["conversation-navigation-precondition", "conversation-navigation-unavailable", "conversation-navigation-not-rendered", "conversation-edge-check-failed", "conversation-top-feedback", "transcript-unavailable", "transcript-focus-unavailable"];
+      result.failureCategory = categories.includes(error.message) ? error.message : "unexpected-operation";
       finish(result, 1);
     }
   })();

@@ -68,6 +68,52 @@ test("a rich-history jump does not fight later reflow or recycled DOM with the s
   await sameDocument.dispose();
 });
 
+test("gg releases native bottom-follow before rich layout grows, without adding scroll corrections", async () => {
+  await page.evaluate(() => {
+    window.__loading = true;
+    window.__first = 0;
+    window.__followBottom = true;
+    window.__upwardIntents = 0;
+    const chat = document.querySelector("#chat"), content = document.querySelector("#content");
+    chat.addEventListener("wheel", event => {
+      if (event.deltaY < 0) { window.__followBottom = false; window.__upwardIntents++; }
+    });
+    window.__growRichLayout = () => {
+      const tail = document.createElement("div"); tail.style.height = "120px"; content.append(tail);
+      if (window.__followBottom) chat.scrollTop = chat.scrollHeight;
+    };
+    // Control: a raw programmatic top jump does not release the site's follow mode.
+    chat.scrollTop = 0;
+    window.__growRichLayout();
+  });
+  expect(await page.locator("#chat").evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1)).toBe(true);
+  await page.keyboard.press("k"); await page.keyboard.press("j");
+  expect(await page.evaluate(() => window.__upwardIntents)).toBe(0);
+  await page.locator("#chat").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await gg();
+  await expect.poll(top).toBe(0);
+  await page.waitForTimeout(100);
+  const settledCalls = await calls();
+  await page.evaluate(() => window.__growRichLayout());
+  await page.waitForTimeout(150);
+  expect(await top()).toBe(0);
+  expect(await calls(), "same-key reflow must not cause additional alignment writes").toBe(settledCalls);
+  expect(await page.evaluate(() => window.__upwardIntents)).toBe(1);
+});
+
+test("gg abandons a transcript replaced synchronously by the site's upward-intent handler", async () => {
+  await page.evaluate(() => {
+    window.__loading = true;
+    const chat = document.querySelector("#chat");
+    chat.addEventListener("wheel", () => {
+      chat.replaceWith(chat.cloneNode(true));
+    }, { once: true });
+  });
+  await gg();
+  expect(await page.evaluate(() => window.__edgeObservers())).toBe(0);
+  expect(await calls()).toBe(0);
+});
+
 test("gg from the exact bottom does not repeatedly restart the site's smooth scrolling", async () => {
   await page.evaluate(() => {
     window.__first = 0;

@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
   zoomFactor: 1,
   vimiumNavigationEnabled: true,
   trustedNavigationHosts: [],
+  userAgentMode: "browser",
 };
 
 for (const [name, editor, modifiers] of [
@@ -140,6 +141,7 @@ test.describe("menus, zoom and spellcheck", () => {
       "Zoom",
       "Spellcheck",
       "Vimium-Style Navigation",
+      "Performance mode (next launch)",
       "Save Settings",
       "About",
       "Help",

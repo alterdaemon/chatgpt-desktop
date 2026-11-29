@@ -25,9 +25,11 @@ function prepareStage(root, stage, suffix) {
   lock.version = lock.packages[""].version = pkg.version;
   fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
   let main = fs.readFileSync(path.join(stage, "main.js"), "utf8");
-  // Only the diagnostic staging copy defaults to the old/native agent, so the
-  // historical A/B experiment remains reproducible after the production fix.
-  main = replaceOnce(main, "app.userAgentFallback = getBrowserUserAgent(app.userAgentFallback);", 'require("./render-diagnostics").install();');
+  // The diagnostic comparison ignores the saved production preference. Freeze
+  // its native-default/browser-flag selection for every window and session.
+  main = replaceOnce(main,
+    'activeUserAgent = userAgentMode === "native" ? nativeUserAgent : getBrowserUserAgent(nativeUserAgent);',
+    'app.userAgentFallback = nativeUserAgent;\n  require("./render-diagnostics").install();\n  activeUserAgent = app.userAgentFallback;');
   main = replaceOnce(main, 'preload: path.join(__dirname, "preload.js"),', 'preload: path.join(__dirname, process.argv.includes("--diagnose-rendering") ? "render-diagnostic-preload.js" : "preload.js"),\n      additionalArguments: process.argv.includes("--diagnose-rendering") ? ["--render-diagnostic-enabled"] : [],');
   fs.writeFileSync(path.join(stage, "main.js"), main);
   for (const [source, destination] of [["main.js", "render-diagnostics.js"], ["preload.js", "render-diagnostic-preload.js"]]) {

@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.11.1] - 2026-11-29
+
+### Added
+
+- Added **Performance mode (next launch)** to the application and tray menus, Off by default. **Off (default output)** keeps the existing output; **On (simpler output)** requests an alternative that may reduce rendering work. The choice takes effect only after fully quitting and reopening, without interrupting the current chat. Rich or interactive information and sign-in compatibility may differ; simpler output, faster rendering and memory savings are not guaranteed.
+
+### Fixed
+
+- `gg` no longer snaps back to the bottom of a long conversation when ChatGPT keeps following newly rendered content.
+
 ## [1.10.0] - 2026-11-29
 
 ### Fixed

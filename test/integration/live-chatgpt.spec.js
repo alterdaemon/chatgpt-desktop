@@ -4,12 +4,15 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, loadCredentials, profileEnv, warmLiveProfile } = require("../helpers/warm-live-profile");
+const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
 const projectRoot = path.resolve(__dirname, "../..");
 const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
 
 test("signs in and sends a real ChatGPT smoke prompt with production security settings", async () => {
   await ensureAuthenticatedProfile(profileRoot);
+  const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
+  expect(["browser", "native"]).toContain(expectedMode);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-live-smoke-"));
   const output = path.join(temporary, "result.json");
   const run = async () => {
@@ -35,6 +38,12 @@ test("signs in and sends a real ChatGPT smoke prompt with production security se
     }
     expect(result.error, `Real ChatGPT smoke failed (promptSent=${Boolean(result.promptSent)}, replyVerified=${Boolean(result.replyVerified)}, messageCounts=${JSON.stringify(result.messageCounts || {})}); a site challenge must not trigger another login.`).toBeUndefined();
     expect(result.debuggerAttached).toBe(false);
+    expect(result.userAgent).toEqual({
+      mode: expectedMode, nativeRuntimeIdentity: true, debuggerDetached: true,
+      appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true,
+      firstRequestObserved: true, firstRequestMatches: true, firstRequestScopesMatch: true,
+      requestsMatch: true, observedWindow: true, verified: true,
+    });
     expect(result.promptSent).toBe(true);
     expect(result.replyVerified).toBe(true);
     expect(result.security).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true, processHidden: true, requireHidden: true });

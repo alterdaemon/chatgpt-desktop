@@ -39,6 +39,9 @@ let tray = null;
 let spellCheckEnabled = false;
 let zoomFactor = 1;
 let vimiumNavigationEnabled = true;
+let userAgentMode = "browser";
+let userAgentChangePending = false;
+let activeUserAgent;
 let trustedNavigationHosts = [];
 const initialUrl = getInitialUrl(process.env);
 const deniedPermissionsLogged = new Set();
@@ -53,9 +56,8 @@ app.commandLine.appendSwitch("disable-smooth-scrolling");
 app.commandLine.appendSwitch("disable-gpu-vsync");
 app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 
-// Native app markers can make ChatGPT return text-only history instead of
-// interactive content. Keep the runtime's real platform and Chromium version.
-app.userAgentFallback = getBrowserUserAgent(app.userAgentFallback);
+// Capture the unmodified runtime identity before selecting the saved startup mode.
+const nativeUserAgent = app.userAgentFallback;
 
 function getConfigRoot() {
   return process.env.XDG_CONFIG_HOME || path.join(app.getPath("home"), ".config");
@@ -157,6 +159,7 @@ function loadSettings() {
       showShortcut,
       zoomFactor,
       vimiumNavigationEnabled,
+      userAgentMode,
       trustedNavigationHosts,
     });
     trustedNavigationHosts = settings.trustedNavigationHosts;
@@ -164,6 +167,7 @@ function loadSettings() {
     showShortcut = settings.showShortcut;
     zoomFactor = settings.zoomFactor;
     vimiumNavigationEnabled = settings.vimiumNavigationEnabled;
+    userAgentMode = settings.userAgentMode;
   } catch {}
 }
 
@@ -177,13 +181,17 @@ function saveSettings() {
           showShortcut,
           zoomFactor,
           vimiumNavigationEnabled,
+          userAgentMode,
           trustedNavigationHosts,
         },
         null,
         2
       ) + "\n"
     );
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isOnApplicationPage(window = mainWindow) {
@@ -742,6 +750,51 @@ function getTrayVimiumNavigationLabel() {
   return vimiumNavigationEnabled ? "Vimium-Style Navigation ✓" : "Vimium-Style Navigation";
 }
 
+async function updateUserAgentMode(mode) {
+  if (mode === userAgentMode || userAgentChangePending) return;
+  userAgentChangePending = true;
+  try {
+    if (mode === "native") {
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: "warning",
+        title: "Performance mode",
+        message: "Enable Performance mode?",
+        detail: "Requests simpler output from ChatGPT. Some rich or interactive information may differ or be missing, and sign-in may be affected. Simpler output and faster rendering are not guaranteed.\n\nApplies after you fully Quit (Ctrl+Q) and reopen, not Refresh or closing to the tray. Your current chat will not reload.",
+        buttons: ["Cancel", "Enable"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response !== 1) return;
+    }
+    const previous = userAgentMode;
+    userAgentMode = mode;
+    if (!saveSettings()) {
+      userAgentMode = previous;
+      console.warn("Unable to save Performance mode preference.");
+    }
+  } catch {
+    console.warn("Performance mode preference unchanged.");
+  } finally {
+    userAgentChangePending = false;
+    createAppMenu();
+    updateTrayMenu();
+  }
+}
+
+function getPerformanceModeSubmenu() {
+  return {
+    id: "performance-mode",
+    label: "Performance mode (next launch)",
+    submenu: [
+      { id: "performance-mode-off", label: "Off (default output)", type: "radio", checked: userAgentMode === "browser", click: () => updateUserAgentMode("browser") },
+      { id: "performance-mode-on", label: "On (simpler output)", type: "radio", checked: userAgentMode === "native", click: () => updateUserAgentMode("native") },
+      { type: "separator" },
+      { label: "Quit (Ctrl+Q) and reopen; not Refresh or closing to tray", enabled: false },
+    ],
+  };
+}
+
 function createAppMenu() {
   const menu = Menu.buildFromTemplate([
     {
@@ -782,6 +835,7 @@ function createAppMenu() {
           checked: vimiumNavigationEnabled,
           click: (menuItem) => updateVimiumNavigation(menuItem.checked),
         },
+        getPerformanceModeSubmenu(),
         {
           label: "Save Settings",
           click: () => saveCurrentSettings(),
@@ -832,6 +886,7 @@ function buildTrayMenu() {
       label: getTrayVimiumNavigationLabel(),
       click: () => updateVimiumNavigation(!vimiumNavigationEnabled),
     },
+    getPerformanceModeSubmenu(),
     {
       label: "Save Settings",
       click: () => saveCurrentSettings(),
@@ -907,12 +962,15 @@ async function runCustomizationStep(label, action) {
 }
 
 function createWindow() {
+  const nativeStartup = activeUserAgent === nativeUserAgent;
+  let initialContentPending = nativeStartup;
+  let initialLoadFailed = false;
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 980,
     minHeight: 640,
-    autoHideMenuBar: true,
+    autoHideMenuBar: !nativeStartup,
     show: false,
     backgroundColor: "#111111",
     webPreferences: {
@@ -925,8 +983,19 @@ function createWindow() {
     },
   });
 
-  mainWindow.webContents.setUserAgent(app.userAgentFallback);
-  mainWindow.webContents.session.setUserAgent(app.userAgentFallback);
+  mainWindow.webContents.setUserAgent(activeUserAgent);
+  mainWindow.webContents.session.setUserAgent(activeUserAgent);
+  if (nativeStartup) {
+    mainWindow.contentView.setVisible(false);
+    mainWindow.setMenuBarVisibility(true);
+    mainWindow.show();
+    mainWindow.webContents.on("did-start-navigation", event => {
+      if (event.isMainFrame && !event.isSameDocument) initialLoadFailed = false;
+    });
+    mainWindow.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
+      if (isMainFrame) initialLoadFailed = true;
+    });
+  }
 
   applySpellCheckEnabled(mainWindow);
   applyZoomFactor(zoomFactor);
@@ -1038,17 +1107,25 @@ function createWindow() {
     }
     await runCustomizationStep("custom scripts", () => injectScripts());
 
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-      mainWindow.show();
+    revealCustomizedContent();
+  };
+
+  const revealCustomizedContent = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (initialContentPending) {
+      mainWindow.contentView.setVisible(true);
+      mainWindow.setAutoHideMenuBar(true);
+      mainWindow.setMenuBarVisibility(false);
+      initialContentPending = false;
     }
+    if (!mainWindow.isVisible()) mainWindow.show();
   };
 
   mainWindow.webContents.on("did-finish-load", () => {
     updateChatGPTSettingsMenu();
+    if (initialContentPending && initialLoadFailed) return;
     applyCustomizations().catch(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-        mainWindow.show();
-      }
+      revealCustomizedContent();
     });
   });
 
@@ -1063,12 +1140,14 @@ function createWindow() {
   mainWindow.webContents.on("did-navigate", updateChatGPTSettingsMenu);
   mainWindow.on("closed", updateChatGPTSettingsMenu);
 
-  mainWindow.loadURL(getInitialUrl(process.env));
+  mainWindow.loadURL(getInitialUrl(process.env)).catch(() => {});
 }
 
 app.whenReady().then(() => {
   ensureAppPaths();
   loadSettings();
+  activeUserAgent = userAgentMode === "native" ? nativeUserAgent : getBrowserUserAgent(nativeUserAgent);
+  app.userAgentFallback = activeUserAgent;
   saveSettings();
   loadCssOnce();
   loadScriptsOnce();

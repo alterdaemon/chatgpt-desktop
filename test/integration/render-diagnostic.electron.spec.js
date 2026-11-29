@@ -1,21 +1,65 @@
+const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const { test, expect } = require("@playwright/test");
 const { prepareStage } = require("../../diagnostics/rendering/build");
-const { startFixtureServer } = require("../helpers/fixture-server");
 const { createProfile, launchApp, projectRoot } = require("../helpers/launch-app");
 
-for (const browserAgent of [false, true]) test(`diagnostic history observation is private and read-only; browser agent=${browserAgent}`, async () => {
-  const fixture = await startFixtureServer();
-  const profile = createProfile();
+for (const userAgentMode of ["browser", "native"]) for (const args of [
+  [],
+  ["--diagnose-browser-agent"],
+  ["--diagnose-rendering"],
+  ["--diagnose-rendering", "--diagnose-browser-agent"],
+]) test(`diagnostic identity ignores saved mode=${userAgentMode}; flags=${args.join(" ") || "none"}; observation stays private and read-only`, async () => {
+  const diagnosing = args.includes("--diagnose-rendering");
+  const browserAgent = diagnosing && args.includes("--diagnose-browser-agent");
+  const initialRequests = [];
+  const html = fs.readFileSync(path.join(__dirname, "../fixtures/chat-fixture.html"), "utf8")
+    .replace("<head>", "<head><script>window.initialAgent = navigator.userAgent;</script>");
+  const server = http.createServer((request, response) => {
+    initialRequests.push({ path: request.url, agent: request.headers["user-agent"] });
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(html);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const profile = createProfile({ settings: JSON.stringify({ userAgentMode }) });
   const stage = path.join(profile.root, "diagnostic-source");
-  prepareStage(projectRoot, stage, "renderdiag.99");
   let app;
   try {
-    app = await launchApp(profile, fixture.url, { appRoot: stage, args: ["--diagnose-rendering", ...(browserAgent ? ["--diagnose-browser-agent"] : [])] });
+    prepareStage(projectRoot, stage, "renderdiag.99");
+    app = await launchApp(profile, url, { appRoot: stage, args });
     const page = await app.firstWindow();
-    await page.waitForURL(fixture.url);
+    await page.waitForURL(url);
+    await page.waitForFunction(() => typeof window.initialAgent === "string");
+    const agent = await page.evaluate(() => window.initialAgent);
+    const runtime = await app.evaluate(({ app, BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      return {
+        chrome: process.versions.chrome,
+        electron: process.versions.electron,
+        fallback: app.userAgentFallback,
+        contents: contents.getUserAgent(),
+        session: contents.session.getUserAgent(),
+        preferences: contents.getLastWebPreferences(),
+      };
+    });
+    expect(agent).toContain(`Chrome/${runtime.chrome}`);
+    if (browserAgent) expect(agent).not.toMatch(/(?:Electron|chatgpt-desktop)\//i);
+    else expect(agent).toContain(`Electron/${runtime.electron}`);
+    expect(runtime.fallback).toBe(agent);
+    expect(runtime.contents).toBe(agent);
+    expect(runtime.session).toBe(agent);
+    expect(await page.evaluate(() => navigator.userAgent)).toBe(agent);
+    expect(initialRequests[0]).toEqual({ path: "/", agent });
+    expect(runtime.preferences.sandbox).toBe(true);
+    expect(runtime.preferences.contextIsolation).toBe(true);
+    expect(runtime.preferences.nodeIntegration).toBe(false);
+    if (!diagnosing) {
+      expect(await page.evaluate(() => Boolean(window.__chatgptRenderDiagnostics))).toBe(false);
+      return;
+    }
     await page.waitForFunction(() => Boolean(window.__chatgptRenderDiagnostics));
-    expect(await page.evaluate(() => /Electron\//.test(navigator.userAgent))).toBe(!browserAgent);
     const secret = "PRIVATE_VALUE_MUST_NOT_BE_RECORDED";
     const requests = [];
     let affected = false;
@@ -79,13 +123,9 @@ for (const browserAgent of [false, true]) test(`diagnostic history observation i
       await fetch("https://chatgpt.com/backend-api/me").then(r => r.json());
     });
     expect(await page.evaluate(() => window.__chatgptRenderDiagnostics.queue.some(row => row.event === "response-shape"))).toBe(false);
-    const prefs = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences());
-    expect(prefs.sandbox).toBe(true);
-    expect(prefs.contextIsolation).toBe(true);
-    expect(prefs.nodeIntegration).toBe(false);
   } finally {
     await app?.close();
-    await fixture.close();
+    await new Promise(resolve => server.close(resolve));
     profile.remove();
   }
 });

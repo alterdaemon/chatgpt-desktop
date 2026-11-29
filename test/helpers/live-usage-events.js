@@ -7,6 +7,18 @@ function observeIdleEvents() {
     return Boolean(element?.closest("[data-chatgpt-desktop-usage-layer], [data-chatgpt-desktop-usage-percent], [data-chatgpt-desktop-usage-style], [data-chatgpt-desktop-hints='true']"));
   };
   const count = () => { if (active) events++; };
+  const observed = new Set();
+  const observeMeters = () => {
+    if (!resize) return;
+    const current = new Set();
+    for (const meter of document.querySelectorAll("button[aria-description]")) {
+      if (!meter.querySelector("path[pathLength='100']") || !/%/.test(meter.getAttribute("aria-description"))) continue;
+      current.add(meter);
+      current.add(meter.closest("#app-shell-sidebar, aside") || document.documentElement);
+    }
+    for (const element of observed) if (!current.has(element)) { resize.unobserve(element); observed.delete(element); }
+    for (const element of current) if (!observed.has(element)) { resize.observe(element); observed.add(element); }
+  };
   const mutation = new MutationObserver(records => {
     for (const record of records) {
       const nodes = [...record.addedNodes, ...record.removedNodes];
@@ -15,13 +27,13 @@ function observeIdleEvents() {
       const sidebar = "#app-shell-sidebar, aside";
       if (record.type === "attributes") {
         if (["aria-description", "stroke-dashoffset"].includes(record.attributeName) || target.closest(sidebar)) {
-          count(); return;
+          observeMeters(); count(); return;
         }
         continue;
       }
       if (!(target instanceof Element) || target.closest(sidebar) || !target.closest("main") ||
           nodes.some(node => node instanceof Element && (node.matches(sidebar) || node.querySelector(sidebar)))) {
-        count(); return;
+        observeMeters(); count(); return;
       }
     }
   });
@@ -30,13 +42,7 @@ function observeIdleEvents() {
     attributeFilter: ["aria-description", "stroke-dashoffset", "id", "aria-label", "role", "pathLength", "stroke"],
   });
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(count) : null;
-  if (resize) {
-    for (const meter of document.querySelectorAll("button[aria-description]")) {
-      if (!meter.querySelector("path[pathLength='100']") || !/%/.test(meter.getAttribute("aria-description"))) continue;
-      resize.observe(meter);
-      resize.observe(meter.closest("#app-shell-sidebar, aside") || document.documentElement);
-    }
-  }
+  observeMeters();
   window.addEventListener("resize", count);
   window.addEventListener("focus", count);
   document.addEventListener("visibilitychange", count);
@@ -45,6 +51,7 @@ function observeIdleEvents() {
     end() {
       active = false;
       mutation.disconnect(); resize?.disconnect();
+      observed.clear();
       window.removeEventListener("resize", count);
       window.removeEventListener("focus", count);
       document.removeEventListener("visibilitychange", count);

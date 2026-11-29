@@ -490,6 +490,16 @@ test("the live idle budget counts site changes but catches unexplained adapter p
     }
 
     base = await begin();
+    await page.locator("#meter").evaluate(el => el.replaceWith(el.cloneNode(true)));
+    await page.waitForTimeout(150);
+    // A remounted meter can resize after its surrounding sidebar has settled.
+    await page.locator("#meter").evaluate(el => { el.style.width = "42px"; });
+    await page.waitForTimeout(150);
+    sample = await page.evaluate(base => ({ delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
+    expect(sample.delta).toBeGreaterThan(0);
+    expect(sample.delta).toBeLessThanOrEqual(sample.events);
+
+    base = await begin();
     await page.evaluate(() => { window.__deliberatePoll = setInterval(() => window.__chatgptDesktopSidebarUsage.refresh(), 25); });
     await page.waitForTimeout(250);
     sample = await page.evaluate(base => {

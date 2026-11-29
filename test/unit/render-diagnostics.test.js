@@ -41,9 +41,10 @@ test("diagnostic staging is isolated, versioned and fails closed when source anc
     assert.equal(version, require("../../package.json").version + "-renderdiag.99");
     const pkg = JSON.parse(fs.readFileSync(path.join(stage, "package.json"), "utf8"));
     const main = fs.readFileSync(path.join(stage, "main.js"), "utf8");
-    assert.ok(pkg.build.files.includes("render-diagnostics.js"));
+    for (const name of ["render-diagnostics.js", "render-diagnostic-preload.js"]) assert.ok(pkg.build.files.includes(name));
     assert.ok(!require("../../package.json").build.files.some(file => /diagnostic/.test(file)));
-    assert.ok(main.includes('require("./render-diagnostics").install()'));
+    assert.ok(!main.includes('activeUserAgent = userAgentMode === "native" ? nativeUserAgent : getBrowserUserAgent(nativeUserAgent);'));
+    assert.match(main, /app\.userAgentFallback = nativeUserAgent;\s+require\("\.\/render-diagnostics"\)\.install\(\);\s+activeUserAgent = app\.userAgentFallback;\s+app\.userAgentFallback = activeUserAgent;/);
     for (const setting of ["contextIsolation: true", "nodeIntegration: false", "sandbox: true", "devTools: false"]) assert.ok(main.includes(setting));
     assert.match(fs.readFileSync(path.join(stage, "packaging/flatpak/release/io.github.alterdaemon.chatgpt-desktop.yml"), "utf8"), /branch: render-diagnostic/);
     for (const name of [".env", ".live-chatgpt-profile", "dist", "test"]) assert.equal(fs.existsSync(path.join(stage, name)), false);

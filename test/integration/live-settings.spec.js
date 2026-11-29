@@ -4,11 +4,14 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, profileEnv } = require("../helpers/warm-live-profile");
+const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
 test("window-local Settings, Home and temporary shortcuts operate the real signed-in UI", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
   const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
   await ensureAuthenticatedProfile(profileRoot);
+  const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
+  expect(["browser", "native"]).toContain(expectedMode);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-settings-audit-"));
   const output = path.join(temporary, "result.json");
   try {
@@ -27,6 +30,12 @@ test("window-local Settings, Home and temporary shortcuts operate the real signe
       menu: true, checks: [{ mode: "shortcut", settingsReady: true }, { mode: "menu", settingsReady: true }],
     });
     expect(result.error).toBeUndefined();
+    expect(result.userAgent).toEqual({
+      mode: expectedMode, nativeRuntimeIdentity: true, debuggerDetached: true,
+      appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true,
+      firstRequestObserved: true, firstRequestMatches: true, firstRequestScopesMatch: true,
+      requestsMatch: true, observedWindow: true, verified: true,
+    });
     expect(status).toBe(0);
     expect(result.menu).toBe(true);
     expect(result.checks).toHaveLength(2);

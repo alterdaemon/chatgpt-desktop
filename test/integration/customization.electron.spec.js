@@ -105,6 +105,7 @@ test.describe("without customization files", () => {
       zoomFactor: 1,
       vimiumNavigationEnabled: true,
       trustedNavigationHosts: [],
+      userAgentMode: "browser",
     });
   });
 });

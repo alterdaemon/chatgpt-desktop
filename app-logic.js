@@ -136,6 +136,10 @@ function normalizeSettings(settings, defaults) {
     normalized.vimiumNavigationEnabled = settings.vimiumNavigationEnabled;
   }
 
+  if (settings.userAgentMode === "browser" || settings.userAgentMode === "native") {
+    normalized.userAgentMode = settings.userAgentMode;
+  }
+
   if (Object.prototype.hasOwnProperty.call(settings, "trustedNavigationHosts")) {
     normalized.trustedNavigationHosts = normalizeTrustedHosts(settings.trustedNavigationHosts);
   }

@@ -9,6 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const { app, net, session } = require("electron");
 const { observeIdleEvents } = require("./live-usage-events");
+const { observeLiveUserAgent } = require("./live-user-agent");
 
 const output = process.env.USAGE_AUDIT_OUT;
 if (!output || ![ "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" ].every(key => process.env[key])) {
@@ -17,6 +18,7 @@ if (!output || ![ "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" ].every(k
 const USED = 99; // the site then reports 1% remaining
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { stubbedResponses: 0, usageStubServed: false };
+const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 let finished = false;
 function finish(code) {
   if (finished) return;
@@ -143,6 +145,8 @@ app.on("browser-window-created", (_event, window) => {
       }
       result.meterRendered = idle.meters > 0;
       if (!result.meterRendered) { result.error = "meter-not-rendered"; finish(3); return; }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(4); return; }
       await delay(2500);
       await run(`window.__usageIdleProbe = (${observeIdleEvents})(); true;`);
       // Drain initial ResizeObserver deliveries and already-scheduled adapter frames.
@@ -177,6 +181,8 @@ app.on("browser-window-created", (_event, window) => {
       await delay(1500);
       result.reloaded = await snapshot();
       result.reloadedHadLabel = reloaded.labels > 0;
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(4); return; }
       finish(0);
     } catch { result.error = "audit-operation-failed"; finish(1); }
   })();

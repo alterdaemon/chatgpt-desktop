@@ -1062,6 +1062,10 @@
 
     startHistoryJump(target) {
       this.cancelHistoryJump();
+      // Release the site's sticky-bottom mode once, rather than fighting its
+      // later layout updates with repeated top corrections.
+      target.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true, cancelable: true }));
+      if (!target.isConnected || getActiveTranscript() !== target) return;
       const selector = "[data-chatgpt-search-message-ids], [data-testid^='conversation-turn-'], [data-message-author-role]";
       const units = () => [...target.querySelectorAll(selector)].filter(element => element.getClientRects().length > 0);
       const identify = element => element ? {

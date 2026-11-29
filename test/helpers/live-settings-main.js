@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { app } = require("electron");
 const { COMPOSER_SELECTOR, inspectLiveReadiness } = require("./live-composer");
+const { observeLiveUserAgent } = require("./live-user-agent");
 
 const output = process.env.SETTINGS_AUDIT_OUT;
 if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key => process.env[key])) {
@@ -11,6 +12,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { checks: [], actions: [], navigation: [], hintReturns: [] };
+const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 result.routeEvents = [];
 let finished = false;
 function finish(code) {
@@ -79,6 +81,8 @@ app.on("browser-window-created", (_event, window) => {
         result.error = initial.readiness.challenge ? "site-challenge" : initial.readiness.signInRequired ? "sign-in-required" : "composer-unavailable";
         finish(3); return;
       }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(5); return; }
       result.menu = require("electron").Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").enabled;
       for (const mode of ["shortcut", "menu"]) {
         if (mode === "menu") {
@@ -177,6 +181,8 @@ app.on("browser-window-created", (_event, window) => {
         result.hintReturns.push({ mode, available: true, home: state.home, composer: state.composer, sameDocument: state.sameDocument, clicks, codeLength: code.length });
         if (!state.home || !state.composer || clicks !== 1) throw new Error("return-hint-failed");
       }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(5); return; }
       clearTimeout(timeout);
       finish(0);
     } catch { result.error = "audit-failed"; finish(1); }

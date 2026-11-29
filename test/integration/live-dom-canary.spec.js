@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
+const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 const {
   ensureAuthenticatedProfile,
   loadCredentials,
@@ -63,6 +64,8 @@ function runAudit() {
 
 test("the signed-in app still matches the stylesheet and Vimium assumptions", async () => {
   await ensureAuthenticatedProfile(profileRoot);
+  const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
+  expect(["browser", "native"]).toContain(expectedMode);
 
   let audit = await runAudit();
 
@@ -74,8 +77,14 @@ test("the signed-in app still matches the stylesheet and Vimium assumptions", as
 
   expect(
     audit.error,
-    "The signed-in DOM audit failed. A site challenge is not evidence that authentication expired."
+    `The signed-in DOM audit failed (${audit.failureCategory || "readiness"}; ${JSON.stringify(audit.progress || {})}). A site challenge is not evidence that authentication expired.`
   ).toBeUndefined();
+  expect(audit.userAgent).toEqual({
+    mode: expectedMode, nativeRuntimeIdentity: true, debuggerDetached: true,
+    appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true,
+    firstRequestObserved: true, firstRequestMatches: true, firstRequestScopesMatch: true,
+    requestsMatch: true, observedWindow: true, verified: true,
+  });
   expect(audit.routes.length).toBeGreaterThan(0);
   expect(audit.routes.find(route => route.route === "conversation")?.edges,
     "The live canary must exercise conversation edges, not pass on a home-only audit").toBeDefined();

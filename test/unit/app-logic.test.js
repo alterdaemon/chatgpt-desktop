@@ -24,6 +24,7 @@ const defaults = {
   showShortcut: "CommandOrControl+Shift+Space",
   zoomFactor: 1,
   vimiumNavigationEnabled: true,
+  userAgentMode: "browser",
 };
 
 function withTempDirectory(run) {
@@ -51,6 +52,7 @@ test("normalizes valid settings and rejects malformed values", () => {
       showShortcut: "Control+Shift+P",
       zoomFactor: 3,
       vimiumNavigationEnabled: false,
+      userAgentMode: "browser",
     }
   );
   assert.deepEqual(normalizeSettings({ showShortcut: "", zoomFactor: Number.NaN }, defaults), defaults);
@@ -61,6 +63,18 @@ test("falls back to defaults for non-object settings payloads", () => {
   for (const payload of [null, undefined, 42, "settings", true, []]) {
     assert.deepEqual(normalizeSettings(payload, defaults), defaults, `payload: ${JSON.stringify(payload)}`);
   }
+});
+
+test("Performance mode accepts only the two exact identities and defaults to Off", () => {
+  for (const mode of ["browser", "native"]) {
+    assert.equal(normalizeSettings({ userAgentMode: mode }, defaults).userAgentMode, mode);
+  }
+  for (const mode of [undefined, null, true, false, 1, {}, [], "", "Native", " native ", "custom"]) {
+    assert.equal(normalizeSettings({ userAgentMode: mode }, defaults).userAgentMode, "browser");
+  }
+  const selected = normalizeSettings({ userAgentMode: "native", spellCheckEnabled: true }, defaults);
+  assert.equal(normalizeSettings({ ...selected, zoomFactor: 1.5 }, defaults).userAgentMode, "native");
+  assert.equal(defaults.userAgentMode, "browser");
 });
 
 test("ignores settings fields that have the wrong type", () => {

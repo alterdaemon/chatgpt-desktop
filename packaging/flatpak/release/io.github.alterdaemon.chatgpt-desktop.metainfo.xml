@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/alterdaemon/chatgpt-desktop</url>
   <url type="bugtracker">https://github.com/alterdaemon/chatgpt-desktop/issues</url>
   <releases>
+    <release version="1.11.1" date="2026-11-29">
+      <description>
+        <p>Add optional Performance mode, Off by default, applied after fully quitting and reopening.</p>
+      </description>
+    </release>
     <release version="1.10.0" date="2026-11-29" />
     <release version="1.9.0" date="2026-11-29" />
     <release version="1.8.0" date="2026-11-27" />

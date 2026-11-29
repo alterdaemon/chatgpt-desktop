@@ -4,6 +4,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, profileEnv } = require("../helpers/warm-live-profile");
+const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
 // Exercises the genuine signed-in usage meter (see test/helpers/live-usage-main.js for how the
 // account's own responses are adjusted in the test session so the site renders it). The earlier
@@ -13,6 +14,8 @@ test("the real usage meter shows its percentage at idle, during and after hover,
   const projectRoot = path.resolve(__dirname, "../..");
   const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
   await ensureAuthenticatedProfile(profileRoot);
+  const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
+  expect(["browser", "native"]).toContain(expectedMode);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-usage-audit-"));
   const output = path.join(temporary, "result.json");
   try {
@@ -28,6 +31,12 @@ test("the real usage meter shows its percentage at idle, during and after hover,
     expect(fs.existsSync(output), "The debugger-free usage audit produced no structural result.").toBe(true);
     const result = JSON.parse(fs.readFileSync(output, "utf8"));
     expect(result.error, `The site's usage meter did not render or its audit failed (usageStubServed=${Boolean(result.usageStubServed)}): its component or response shape may have changed.`).toBeUndefined();
+    expect(result.userAgent).toEqual({
+      mode: expectedMode, nativeRuntimeIdentity: true, debuggerDetached: true,
+      appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true,
+      firstRequestObserved: true, firstRequestMatches: true, firstRequestScopesMatch: true,
+      requestsMatch: true, observedWindow: true, verified: true,
+    });
     expect(result.stubbedResponses).toBeGreaterThan(0);
 
     const shown = (state, where) => {

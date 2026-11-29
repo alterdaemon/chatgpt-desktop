@@ -5,12 +5,14 @@ const path = require("path");
 const { app } = require("electron");
 const { COMPOSER_SELECTOR, inspectLiveReadiness } = require("./live-composer");
 const { findLiveMessages } = require("./live-message");
+const { observeLiveUserAgent } = require("./live-user-agent");
 const output = process.env.SMOKE_AUDIT_OUT;
 if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key => process.env[key])) {
   throw new Error("Live smoke requires an output path and isolated XDG profile roots.");
 }
 const PROMPT = "Reply with exactly LIVE_SMOKE_OK and no other text.";
 const result = {};
+const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 let finished = false;
 function finish(code) {
   if (finished) return;
@@ -40,6 +42,8 @@ app.on("browser-window-created", (_event, win) => {
         result.error = state.challenge ? "site-challenge" : state.signInRequired ? "sign-in-required" : "composer-unavailable";
         finish(4); return;
       }
+      result.userAgent = await identity.verify(wc);
+      if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(9); return; }
       const preferences = wc.getLastWebPreferences();
       result.security = {
         contextIsolation: preferences.contextIsolation === true,
@@ -98,7 +102,11 @@ app.on("browser-window-created", (_event, win) => {
         result.promptSent = observed.promptSent;
         result.replyVerified = observed.replyVerified;
         result.messageCounts = { users: observed.users || 0, assistants: observed.assistants || 0 };
-        if (result.promptSent && result.replyVerified) { finish(0); return; }
+        if (result.promptSent && result.replyVerified) {
+          result.userAgent = await identity.verify(wc);
+          if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(9); return; }
+          finish(0); return;
+        }
         await delay(500);
       }
       result.error = "assistant-reply-not-observed"; finish(7);
