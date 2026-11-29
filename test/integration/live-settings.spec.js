@@ -23,7 +23,7 @@ test("window-local Settings, Home and temporary shortcuts operate the real signe
     });
     expect(fs.existsSync(output), "The debugger-free Settings audit produced no structural result.").toBe(true);
     const result = JSON.parse(fs.readFileSync(output, "utf8"));
-    expect(result, "Settings must actually render; a changed URL alone is not success.").toMatchObject({
+    expect(result, `Settings must actually render; a changed URL alone is not success. ${JSON.stringify({ error: result.error, routeEvents: result.routeEvents, backHistoryLength: result.backHistoryLength })}`).toMatchObject({
       menu: true, checks: [{ mode: "shortcut", settingsReady: true }, { mode: "menu", settingsReady: true }],
     });
     expect(result.error).toBeUndefined();

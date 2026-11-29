@@ -1319,7 +1319,8 @@
         hint.marker.style.top = `${top}px`;
         hint.marker.style.opacity = hint.code === prefix ? "1" : "0.96";
         hint.marker.style.background = hint.code === prefix ? "#ffbf47" : "#ffe38a";
-        hint.marker.textContent = prefix ? `${prefix}${hint.code.slice(prefix.length)}` : hint.code;
+        const text = prefix ? `${prefix}${hint.code.slice(prefix.length)}` : hint.code;
+        if (hint.marker.textContent !== text) hint.marker.textContent = text;
       }
       if (!hasVisibleMatch) {
         this.exitHintMode();

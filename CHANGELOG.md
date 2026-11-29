@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.10.0] - 2026-11-29
+
+### Fixed
+
+- Reduced streaming and scrolling stalls in long conversations when the sidebar usage percentage is visible alongside the example custom stylesheet. Existing custom styles do not need to be replaced.
+- Vimium leaves unchanged hint labels alone, and opening or closing hints no longer causes unnecessary sidebar usage refreshes.
+
 ## [1.9.0] - 2026-11-29
 
 ### Added

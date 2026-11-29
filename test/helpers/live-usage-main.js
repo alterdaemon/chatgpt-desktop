@@ -78,6 +78,14 @@ function inspect() {
   const adapter = window.__chatgptDesktopSidebarUsage;
   const state = { meters: meters.length, labels: labels.length, tooltipWithPercent: tooltip, pointerEvents: window.__usagePointerEvents || 0, runs: adapter ? adapter.runs : null };
   if (!meter) return state;
+  state.glyphsHidden = [...meter.querySelectorAll("svg")].every(element => getComputedStyle(element).visibility === "hidden");
+  state.animationsStopped = [meter, ...meter.querySelectorAll("*")].every((element, index) =>
+    (index === 0 ? [null] : [null, "::before", "::after"]).every(pseudo => {
+      const style = getComputedStyle(element, pseudo);
+      return style.animationName === "none" && style.transitionProperty === "none";
+    }));
+  const suppression = document.querySelector("[data-chatgpt-desktop-usage-style]");
+  state.fastSuppression = Boolean(suppression && !suppression.textContent.includes(":has("));
   const rect = meter.getBoundingClientRect();
   state.meterRect = { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) };
   const label = labels[0];

@@ -4,20 +4,30 @@ function observeIdleEvents() {
   let events = 0;
   const own = node => {
     const element = node instanceof Element ? node : node?.parentElement;
-    return Boolean(element?.closest("[data-chatgpt-desktop-usage-layer], [data-chatgpt-desktop-usage-percent], [data-chatgpt-desktop-usage-style]"));
+    return Boolean(element?.closest("[data-chatgpt-desktop-usage-layer], [data-chatgpt-desktop-usage-percent], [data-chatgpt-desktop-usage-style], [data-chatgpt-desktop-hints='true']"));
   };
   const count = () => { if (active) events++; };
   const mutation = new MutationObserver(records => {
     for (const record of records) {
       const nodes = [...record.addedNodes, ...record.removedNodes];
       if (own(record.target) || (nodes.length > 0 && nodes.every(own))) continue;
-      if (record.type === "attributes" || !(record.target instanceof Element) || !record.target.closest("main")) {
+      const target = record.target;
+      const sidebar = "#app-shell-sidebar, aside";
+      if (record.type === "attributes") {
+        if (["aria-description", "stroke-dashoffset"].includes(record.attributeName) || target.closest(sidebar)) {
+          count(); return;
+        }
+        continue;
+      }
+      if (!(target instanceof Element) || target.closest(sidebar) || !target.closest("main") ||
+          nodes.some(node => node instanceof Element && (node.matches(sidebar) || node.querySelector(sidebar)))) {
         count(); return;
       }
     }
   });
   mutation.observe(document.documentElement, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ["aria-description", "stroke-dashoffset"],
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ["aria-description", "stroke-dashoffset", "id", "aria-label", "role", "pathLength", "stroke"],
   });
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(count) : null;
   if (resize) {

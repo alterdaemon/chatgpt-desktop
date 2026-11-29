@@ -11,6 +11,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { checks: [], actions: [], navigation: [], hintReturns: [] };
+result.routeEvents = [];
 let finished = false;
 function finish(code) {
   if (finished) return;
@@ -43,6 +44,11 @@ function inspectPage(composerSelector) {
 
 app.on("browser-window-created", (_event, window) => {
   const wc = window.webContents;
+  const began = Date.now();
+  wc.on("did-navigate-in-page", (_event, url) => {
+    const pathname = new URL(url).pathname;
+    result.routeEvents.push({ ms: Date.now() - began, category: pathname === "/" ? "home" : pathname.startsWith("/settings") ? "settings" : "other" });
+  });
   const inspect = () => wc.executeJavaScript(`({
     ...(${inspectPage})(${JSON.stringify(COMPOSER_SELECTOR)}),
     readiness: (${inspectLiveReadiness})(${JSON.stringify(COMPOSER_SELECTOR)})
@@ -76,6 +82,7 @@ app.on("browser-window-created", (_event, window) => {
       result.menu = require("electron").Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").enabled;
       for (const mode of ["shortcut", "menu"]) {
         if (mode === "menu") {
+          result.backHistoryLength = await wc.executeJavaScript("history.length");
           await wc.executeJavaScript("history.back()");
           const ready = await waitFor(state => state.composer);
           if (!ready.composer) { result.error = "composer-unavailable"; finish(3); return; }

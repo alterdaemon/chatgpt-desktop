@@ -38,8 +38,12 @@
   const meterStyle = document.createElement("style");
   meterStyle.setAttribute("data-chatgpt-desktop-usage-style", "");
   const meterSelector = ":is(#app-shell-sidebar, aside) :is(button, [role=\"button\"]):has(path[pathLength=\"100\"][stroke=\"currentColor\"])";
-  meterStyle.textContent = `${meterSelector} svg { visibility: hidden !important; }
-${meterSelector}, ${meterSelector} *, ${meterSelector} *::before, ${meterSelector} *::after { animation: none !important; transition: none !important; }`;
+  function suppressionStyle(selectors) {
+    return `${selectors.map(selector => `${selector} svg`).join(", ")} { visibility: hidden !important; }
+${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::before`, `${selector} *::after`]).join(", ")} { animation: none !important; transition: none !important; }`;
+  }
+  const structuralStyle = suppressionStyle([meterSelector]);
+  meterStyle.textContent = structuralStyle;
   meterStyle.disabled = true;
   document.documentElement.appendChild(meterStyle);
 
@@ -82,6 +86,37 @@ ${meterSelector}, ${meterSelector} *, ${meterSelector} *::before, ${meterSelecto
       if (element && element.closest(SIDEBAR)) found.add(element);
     }
     return found;
+  }
+
+  // A stylesheet-wide descendant :has() interacts with conversation-header styles, making
+  // unrelated streaming mutations restyle long transcripts. Resolve the same targets here,
+  // then use their existing attributes without touching the site's markup. Ambiguous or
+  // unnamed meters keep the structural rule, including description-free ring fallbacks.
+  function updateSuppressionStyle() {
+    const meters = new Set(document.querySelectorAll(meterSelector));
+    const selectors = new Set();
+    for (const meter of meters) {
+      let selector = null;
+      for (const name of ["id", "aria-label"]) {
+        const value = meter.getAttribute(name);
+        if (!value) continue;
+        const attribute = `[${name}="${CSS.escape(value)}"]`;
+        // Repeating the attribute keeps the original rule's specificity (1, 3, 1).
+        const candidate = `:is(${SIDEBAR}) ${CSS.escape(meter.localName)}:is(button, [role="button"])${attribute}${attribute}`;
+        const matches = [...document.querySelectorAll(candidate)];
+        if (matches.includes(meter) && matches.every(element => meters.has(element))) {
+          selector = candidate;
+          break;
+        }
+      }
+      if (!selector) {
+        if (meterStyle.textContent !== structuralStyle) meterStyle.textContent = structuralStyle;
+        return;
+      }
+      selectors.add(selector);
+    }
+    const style = selectors.size ? suppressionStyle([...selectors]) : structuralStyle;
+    if (meterStyle.textContent !== style) meterStyle.textContent = style;
   }
 
   let resizeObserver = null;
@@ -165,6 +200,7 @@ ${meterSelector}, ${meterSelector} *, ${meterSelector} *::before, ${meterSelecto
     }
     for (const meter of [...labels.keys()]) if (!active.has(meter) || !meter.isConnected) remove(meter);
     const hide = labels.size > 0;
+    if (hide) updateSuppressionStyle();
     if (meterStyle.disabled === hide) meterStyle.disabled = !hide;
   }
 
@@ -174,18 +210,35 @@ ${meterSelector}, ${meterSelector} *, ${meterSelector} *::before, ${meterSelecto
     frame = requestAnimationFrame(() => { frame = null; refresh(); });
   };
 
-  // Attribute records only arrive for the two filtered attributes. Added/removed nodes inside the
-  // conversation (streaming) are ignored with one cheap ancestor check; everything else (sidebar,
+  // Value changes retain their existing triggers. Identity/ring changes only matter in a sidebar.
+  // Conversation mutations are ignored unless they add/remove a sidebar; everything else (sidebar,
   // tooltips and menus appended to the body) schedules a single coalesced refresh.
   const observer = new MutationObserver(records => {
     for (const record of records) {
-      if (record.type === "attributes") { schedule(); return; }
       const target = record.target;
-      if (!(target instanceof Element) || !target.closest("main")) { schedule(); return; }
+      if (target === meterStyle || target === layer || layer.contains(target)) continue;
+      const nodes = [...record.addedNodes, ...record.removedNodes];
+      if (nodes.length && nodes.every(node => node === layer || node === meterStyle)) continue;
+      if (record.type === "attributes") {
+        if (["aria-description", "stroke-dashoffset"].includes(record.attributeName) || record.target.closest(SIDEBAR)) {
+          schedule(); return;
+        }
+        continue;
+      }
+      if (!(target instanceof Element) || target.closest(SIDEBAR) || !target.closest("main")) {
+        // Link hints are ours, not a change to the site's sidebar or usage state.
+        if (target instanceof Element && target.closest("[data-chatgpt-desktop-hints='true']")) continue;
+        if (nodes.length && nodes.every(node => node instanceof Element && node.getAttribute("data-chatgpt-desktop-hints") === "true")) continue;
+        schedule(); return;
+      }
+      for (const node of nodes) {
+        if (node instanceof Element && (node.matches(SIDEBAR) || node.querySelector(SIDEBAR))) { schedule(); return; }
+      }
     }
   });
   observer.observe(document.documentElement, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ["aria-description", "stroke-dashoffset"],
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ["aria-description", "stroke-dashoffset", "id", "aria-label", "role", "pathLength", "stroke"],
   });
   resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
   window.addEventListener("resize", schedule, { passive: true });

@@ -40,6 +40,9 @@ test("the real usage meter shows its percentage at idle, during and after hover,
       expect(state.sameFamily, `${where}: same font family as the sidebar`).toBe(true);
       expect(state.size, `${where}: same size as the sidebar text`).toBe(Math.min(16, state.sidebarSize));
       expect(state.fits, `${where}: the whole text fits inside the meter`).toBe(true);
+      expect(state.glyphsHidden, `${where}: native SVGs stay hidden`).toBe(true);
+      expect(state.animationsStopped, `${where}: covered native animations and transitions stay stopped`).toBe(true);
+      expect(state.fastSuppression, `${where}: the genuine meter uses the non-relational suppression rule`).toBe(true);
     };
 
     // The decisive case: no pointer input at all, so the hover tooltip does not exist.
