@@ -17,7 +17,7 @@ if (!output || ![ "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" ].every(k
 }
 const USED = 99; // the site then reports 1% remaining
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const result = { stubbedResponses: 0, usageStubServed: false };
+const result = { stubbedResponses: 0, usageStubServed: false, usageResponses: 0 };
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 let finished = false;
 function finish(code) {
@@ -63,6 +63,7 @@ app.whenReady().then(() => {
       result.stubbedResponses++;
       if (/\/wham\/usage$/.test(url.pathname) && response.ok) {
         result.usageStubServed = true;
+        result.usageResponses++;
       }
       const headers = new Headers(response.headers);
       headers.delete("content-length"); headers.delete("content-encoding");
@@ -70,6 +71,19 @@ app.whenReady().then(() => {
     } catch { return response; }
   });
 });
+
+async function reloadDocument(wc) {
+  await wc.executeJavaScript("window.__chatgptDesktopUsageReloadDocument = true; true", true);
+  const loaded = new Promise(resolve => wc.once("did-finish-load", resolve));
+  wc.reload();
+  await loaded;
+  const state = {
+    newDocument: await wc.executeJavaScript("window.__chatgptDesktopUsageReloadDocument !== true", true),
+    loadCompleted: !wc.isLoadingMainFrame(),
+  };
+  if (!state.newDocument || !state.loadCompleted) throw new Error("reload-document-unavailable");
+  return state;
+}
 
 function inspect() {
   const meters = [...document.querySelectorAll("button[aria-description]")].filter(element =>
@@ -138,8 +152,7 @@ app.on("browser-window-created", (_event, window) => {
       if (idle.meters === 0) {
         // The site occasionally does not mount the meter on the first load; give it one fresh load.
         result.retried = true;
-        wc.reload();
-        await delay(3000);
+        await reloadDocument(wc);
         await run('window.__usagePointerEvents = 0; addEventListener("pointermove", () => { window.__usagePointerEvents++; }, true);').catch(() => {});
         idle = await waitFor(state => state.meters > 0 && state.labels > 0, 40000);
       }
@@ -175,12 +188,14 @@ app.on("browser-window-created", (_event, window) => {
       result.afterHover = await snapshot();
 
       // Fresh document, pointer still elsewhere: the percentage must come back without hovering.
-      wc.reload();
-      await delay(3000);
+      const usageBeforeReload = result.usageResponses;
+      result.reload = await reloadDocument(wc);
       const reloaded = await waitFor(state => state.meters > 0 && state.labels > 0, 40000);
+      result.reloadedWait = { meters: reloaded.meters, labels: reloaded.labels, adapter: Number.isInteger(reloaded.runs) };
       await delay(1500);
       result.reloaded = await snapshot();
       result.reloadedHadLabel = reloaded.labels > 0;
+      result.reloadUsageResponses = result.usageResponses - usageBeforeReload;
       result.userAgent = await identity.verify(wc);
       if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(4); return; }
       finish(0);

@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { COMPOSER_SELECTOR, inspectLiveReadiness } = require("../helpers/live-composer");
@@ -55,4 +57,47 @@ test("rich reply detection scopes an assistant heading to its own message, never
   assert.equal(vm.runInNewContext(`(${findLiveMessages})()[0]`, { document }), unit);
   unit.querySelector = () => ({});
   assert.equal(vm.runInNewContext(`(${findLiveMessages})()[0]`, { document }), heading);
+});
+
+const settingsSource = fs.readFileSync(path.join(__dirname, "../helpers/live-settings-main.js"), "utf8");
+const resetStart = settingsSource.indexOf('        if (mode === "menu") {');
+const resetEnd = settingsSource.indexOf("\n        await wc.executeJavaScript", resetStart);
+assert.ok(resetStart >= 0 && resetEnd > resetStart, "The between-check Settings reset must retain a testable source boundary.");
+
+for (const { name, home, composer } of [
+  { name: "reaches home with single-entry history", home: true, composer: true },
+  { name: "fails when the New Chat reset is unavailable", home: false, composer: false },
+  { name: "rejects home without a composer", home: true, composer: false },
+  { name: "rejects a composer outside home", home: false, composer: true },
+]) test(`Settings reset ${name}`, async () => {
+  const actions = [], exits = [];
+  const result = {};
+  let backCalls = 0;
+  let state = { home: false, composer: false };
+  const history = { length: 1, back() { backCalls++; } };
+  const completed = await vm.runInNewContext(`(async () => {
+    ${settingsSource.slice(resetStart, resetEnd)}
+    return true;
+  })()`, {
+    mode: "menu", result,
+    wc: { executeJavaScript: async source => vm.runInNewContext(source, { history }) },
+    press: async (key, modifiers) => {
+      actions.push({ key, modifiers: [...modifiers] });
+      state = { home, composer };
+    },
+    waitFor: async predicate => {
+      // A route alone or an editor elsewhere must not end the readiness wait.
+      for (const sample of [{ home: true, composer: false }, { home: false, composer: true }, state]) {
+        if (predicate(sample)) return sample;
+      }
+      return state;
+    },
+    finish: code => exits.push(code),
+  });
+  assert.deepEqual(actions, [{ key: "O", modifiers: ["control", "shift"] }]);
+  assert.equal(history.length, 1);
+  assert.equal(backCalls, 0);
+  assert.equal(completed, home && composer ? true : undefined);
+  assert.deepEqual(exits, home && composer ? [] : [3]);
+  assert.equal(result.error, home && composer ? undefined : "new-chat-reset-unavailable");
 });

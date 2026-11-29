@@ -66,7 +66,8 @@ test("the real usage meter shows its percentage at idle, during and after hover,
     expect(result.afterHover.tooltipWithPercent, "the tooltip must close after hover").toBe(false);
     shown(result.afterHover, "after hover");
 
-    expect(result.reloadedHadLabel).toBe(true);
+    expect(result.reload).toEqual({ newDocument: true, loadCompleted: true });
+    expect(result.reloadedHadLabel, `Reload readiness: ${JSON.stringify({ wait: result.reloadedWait, final: { meters: result.reloaded?.meters, labels: result.reloaded?.labels }, usageResponses: result.reloadUsageResponses })}`).toBe(true);
     shown(result.reloaded, "after reload");
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });

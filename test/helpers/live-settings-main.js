@@ -86,10 +86,11 @@ app.on("browser-window-created", (_event, window) => {
       result.menu = require("electron").Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").enabled;
       for (const mode of ["shortcut", "menu"]) {
         if (mode === "menu") {
-          result.backHistoryLength = await wc.executeJavaScript("history.length");
-          await wc.executeJavaScript("history.back()");
-          const ready = await waitFor(state => state.composer);
-          if (!ready.composer) { result.error = "composer-unavailable"; finish(3); return; }
+          // Site New Chat is audit setup only, not proof of the optional Home binding.
+          // It needs neither a Back entry nor an available Home control.
+          await press("O", ["control", "shift"]);
+          const ready = await waitFor(state => state.home && state.composer);
+          if (!ready.home || !ready.composer) { result.error = "new-chat-reset-unavailable"; finish(3); return; }
         }
         await wc.executeJavaScript(`(() => {
           window.__settingsAuditDocument = true;
