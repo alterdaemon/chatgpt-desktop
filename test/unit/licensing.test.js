@@ -25,11 +25,11 @@ test("README omits removed credits and keeps the requested license section order
   assert.doesNotMatch(readme, /^#{1,6} (?:Developer|Origins|Inspired by)\s*$/m);
   assert.ok(!readme.includes("Stephan Coertzen"));
   assert.ok(!readme.includes(require("../../package.json").author.email));
-  assert.match(readme, /Application icons: Copyright \(c\) 2026 alter\.daemon\. All rights reserved\./);
   assert.ok(!readme.includes("(build/icons/LICENSE)"));
-  assert.match(readme, /^## License\n\n\[Apache License 2\.0\]\(LICENSE\) — Copyright \(c\) 2026 alter\.daemon/m);
-  assert.match(readme, /Copyright \(c\) 2026 alter\.daemon\n\nThird-party components retain their own licenses\.\n\nApplication icons:/);
-  assert.ok(readme.trimEnd().endsWith("Application icons: Copyright (c) 2026 alter.daemon. All rights reserved."));
+  const author = "[alter.daemon](https://github.com/alterdaemon)";
+  const license = `[Apache License 2.0](LICENSE) — Copyright (c) 2026 ${author}`;
+  const icons = `Application icons: Copyright (c) 2026 ${author}. All rights reserved.`;
+  assert.ok(readme.trimEnd().endsWith(`## License\n\n${license}\n\nThird-party components retain their own licenses.\n\n${icons}`));
   for (const name of ["LICENSE", "NOTICE", "build/icons/LICENSE"]) assert.ok(fs.existsSync(path.join(root, name)));
 });
 

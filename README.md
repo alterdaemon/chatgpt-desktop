@@ -2,6 +2,24 @@
 
 **The lightweight Linux desktop app for ChatGPT.**
 
+## More than a wrapper
+
+Keep the familiar ChatGPT experience. Add the Linux desktop controls that make it easier to use every day.
+
+| Feature | What you gain |
+| --- | --- |
+| 🛡️ **Sandboxed Flatpak** | No broad host or home-folder access by default—just the permissions needed to run the app. |
+| ⌨️ **Keyboard-first navigation** | Scroll with Vim-style keys, jump through long conversations, and follow links with lettered hints. |
+| 🪟 **Desktop control** | Keep ChatGPT close with tray controls and a configurable show/hide shortcut, where your desktop supports them. |
+| 🚀 **Quick chat actions** | Open Settings, toggle temporary chat, or use available Home/Codex controls—even while typing. |
+| 🎨 **Your look, your workflow** | Add custom CSS and trusted scripts; save your preferred zoom and spellcheck settings. |
+| 📊 **Usage at a glance** | See the remaining percentage without hovering when ChatGPT provides its usage meter—no extra requests or idle polling. |
+| ⚡ **Optional Performance mode** | Try simpler output for heavy chats. Off by default; next launch only. Content and speed may differ. |
+
+**Flatpak permissions stay focused:** network, X11/Wayland display and IPC, graphics, audio, and notifications. Settings, scripts, and session data stay in the app's sandbox-managed directories.
+
+**Try it:** [Download the latest Linux release](https://github.com/alterdaemon/chatgpt-desktop/releases/latest) · [Install the Flatpak bundle](#install-the-flatpak-release-artifact).
+
 > [!NOTE]
 > **Why this project is still alive.**
 >
@@ -21,14 +39,6 @@ The project stays intentionally transparent, Linux-focused, and easy to inspect.
 Supported platforms: Linux (`.AppImage`), Debian stable and Ubuntu (`.deb`), and Flatpak (`.flatpak`).
 
 For the best cross-distro compatibility, use the `.AppImage`, which should run on most modern Linux distributions. The `.deb` package is distro-specific and intended for Debian stable and Ubuntu systems on `amd64`.
-
-## Why Use It
-
-- Runs ChatGPT in a dedicated desktop window with tray support and practical app-style behavior
-- Improves day-to-day usability with performance tweaks, persistent zoom, saved settings, and a configurable global shortcut
-- Adds built-in Vimium-style keyboard navigation for faster movement through the ChatGPT UI
-- Supports custom CSS and custom scripts for users who want to tailor the experience further
-- Ships as Linux-friendly `.AppImage`, `.deb`, and `.flatpak` packages
 
 ## Prerequisites (Debian stable / Ubuntu)
 
@@ -353,8 +363,8 @@ The app only opens the official ChatGPT website (`https://chatgpt.com`) in a des
 
 ## License
 
-[Apache License 2.0](LICENSE) — Copyright (c) 2026 alter.daemon
+[Apache License 2.0](LICENSE) — Copyright (c) 2026 [alter.daemon](https://github.com/alterdaemon)
 
 Third-party components retain their own licenses.
 
-Application icons: Copyright (c) 2026 alter.daemon. All rights reserved.
+Application icons: Copyright (c) 2026 [alter.daemon](https://github.com/alterdaemon). All rights reserved.
