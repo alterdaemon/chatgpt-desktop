@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - `gg` no longer snaps back to the bottom of a long conversation when ChatGPT keeps following newly rendered content.
+- `npm test` now works in a fresh checkout without requiring a pre-created temporary directory.
 
 ## [1.10.0] - 2026-11-29
 

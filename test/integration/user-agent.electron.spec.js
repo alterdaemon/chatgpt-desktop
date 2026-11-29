@@ -7,7 +7,9 @@ const { createProfile, launchApp, projectRoot, clickMenuItem } = require("../hel
 // Intercept the real production tray assignment and dialog, not a separately
 // constructed menu. The pre-main entry exists only in task-owned test storage.
 function instrument({ unavailable = false } = {}) {
-  const root = fs.mkdtempSync(path.join(projectRoot, "../internal/performance-fixture-"));
+  const internal = path.join(projectRoot, "../internal");
+  fs.mkdirSync(internal, { recursive: true });
+  const root = fs.mkdtempSync(path.join(internal, "performance-fixture-"));
   const entry = path.join(root, "main.js");
   fs.writeFileSync(entry, `
     const electron = require("electron");

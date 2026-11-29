@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
@@ -204,4 +205,31 @@ test("does not accept runtime version prefixes as the actual runtime version", a
   const report = await flow.verify();
   assert.equal(report.nativeRuntimeIdentity, false);
   assert.equal(report.verified, false);
+});
+
+test("user-agent fixture creates a missing scratch parent and removes only its own fixture", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../integration/user-agent.electron.spec.js"), "utf8");
+  const start = source.indexOf("function instrument(");
+  const end = source.indexOf("\nasync function serverFixture(", start);
+  assert.ok(start >= 0 && end > start, "The fixture instrumentation must retain a testable source boundary.");
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-user-agent-fixture-"));
+  try {
+    const projectRoot = path.join(temporary, "codebase");
+    const internal = path.join(temporary, "internal");
+    fs.mkdirSync(projectRoot);
+    assert.equal(fs.existsSync(internal), false, "Start with a cold scratch parent, as in a clean checkout.");
+    const instrument = vm.runInNewContext(`${source.slice(start, end)}; instrument;`, { fs, path, projectRoot });
+    const fixture = instrument();
+    const root = path.dirname(fixture.entry);
+    assert.equal(fs.statSync(internal).isDirectory(), true);
+    assert.equal(path.dirname(root), internal);
+    assert.match(path.basename(root), /^performance-fixture-/);
+    assert.equal(path.basename(fixture.entry), "main.js");
+    assert.equal(fs.statSync(fixture.entry).isFile(), true);
+    fixture.remove();
+    assert.equal(fs.existsSync(root), false);
+    assert.equal(fs.existsSync(internal), true, "Cleanup must preserve the shared scratch parent.");
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true });
+  }
 });
