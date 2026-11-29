@@ -30,8 +30,8 @@ test("README omits removed credits and keeps the requested license section order
   const author = "[alter.daemon (specArchitect)](https://github.com/alterdaemon)";
   assert.ok(read("CHANGELOG.md").includes(author));
   const license = `[Apache License 2.0](LICENSE) — Copyright (c) 2026 ${author}`;
-  const icons = `The \`specShell\` name and logo follow the [Trademark Policy](TRADEMARKS.md); original icons and graphics are Copyright (c) 2026 ${author} — All rights reserved.`;
-  assert.ok(readme.trimEnd().endsWith(`## License\n\n${license}\n\nThird-party components retain their own licenses.\n\n${icons}`));
+  const branding = "The specShell name, logo, application icons follow the [Trademark Policy](TRADEMARKS.md).";
+  assert.ok(readme.trimEnd().endsWith(`## License\n\n${license}\n\nThird-party components retain their own licenses.\n\n${branding}`));
   for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md", "build/icons/LICENSE"]) assert.ok(fs.existsSync(path.join(root, name)));
 });
 
@@ -55,21 +55,19 @@ test("project metadata retains Apache source rights and separate artwork terms",
 test("the exact trademark policy is supplied separately from source and artwork licenses", () => {
   assert.equal(read("TRADEMARKS.md"), `# Trademark Policy
 
-The specShell name and logo are trademarks
-used by specArchitect.
+The specShell name and logo identify software developed by specArchitect.
 
-Redistribution of unmodified official releases
-and packaging-only adaptations is permitted
-with the original name and logo.
+Original specShell logo and application icons: Copyright (c) 2026 alter.daemon (specArchitect).
 
-Substantially modified versions must use
-independent branding unless written permission
-has been granted.
+Redistribution of unmodified releases and packaging-only adaptations is permitted with the original branding.
+
+This branding permission does not extend to other modified versions unless otherwise authorized.
 
 Truthful references to specShell are permitted.
 
-This policy does not restrict rights granted
-under the Apache License 2.0.
+Third-party names, logos and content remain the property of their respective rights holders.
+
+This policy does not restrict rights granted under the Apache License 2.0 or applicable law.
 `);
   const pkg = require("../../package.json");
   for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md", "build/icons/LICENSE"]) assert.ok(pkg.build.files.includes(name));

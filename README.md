@@ -381,4 +381,4 @@ The app only opens the official ChatGPT website (`https://chatgpt.com`) in a des
 
 Third-party components retain their own licenses.
 
-The `specShell` name and logo follow the [Trademark Policy](TRADEMARKS.md); original icons and graphics are Copyright (c) 2026 [alter.daemon (specArchitect)](https://github.com/alterdaemon) — All rights reserved.
+The specShell name, logo, application icons follow the [Trademark Policy](TRADEMARKS.md).

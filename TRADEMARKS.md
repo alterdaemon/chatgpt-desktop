@@ -1,17 +1,15 @@
 # Trademark Policy
 
-The specShell name and logo are trademarks
-used by specArchitect.
+The specShell name and logo identify software developed by specArchitect.
 
-Redistribution of unmodified official releases
-and packaging-only adaptations is permitted
-with the original name and logo.
+Original specShell logo and application icons: Copyright (c) 2026 alter.daemon (specArchitect).
 
-Substantially modified versions must use
-independent branding unless written permission
-has been granted.
+Redistribution of unmodified releases and packaging-only adaptations is permitted with the original branding.
+
+This branding permission does not extend to other modified versions unless otherwise authorized.
 
 Truthful references to specShell are permitted.
 
-This policy does not restrict rights granted
-under the Apache License 2.0.
+Third-party names, logos and content remain the property of their respective rights holders.
+
+This policy does not restrict rights granted under the Apache License 2.0 or applicable law.
