@@ -5,7 +5,7 @@ const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, profileEnv } = require("../helpers/warm-live-profile");
 
-test("Ctrl+, and the menu open the real signed-in Settings UI", async () => {
+test("window-local Settings, Home and temporary shortcuts operate the real signed-in UI", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
   const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
   await ensureAuthenticatedProfile(profileRoot);
@@ -17,7 +17,7 @@ test("Ctrl+, and the menu open the real signed-in Settings UI", async () => {
         env: { ...process.env, ...profileEnv(profileRoot), SETTINGS_AUDIT_OUT: output },
         stdio: "ignore",
       });
-      const timer = setTimeout(() => child.kill("SIGKILL"), 200000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 300000);
       child.once("error", error => { clearTimeout(timer); reject(error); });
       child.once("exit", code => { clearTimeout(timer); resolve(code); });
     });
@@ -36,6 +36,26 @@ test("Ctrl+, and the menu open the real signed-in Settings UI", async () => {
       expect(check.sameDocument).toBe(true);
       expect(check.zoomPreserved).toBe(true);
       expect(check.fontPreserved).toBe(true);
+    }
+    expect(result.actions.map(action => action.name)).toEqual([
+      "temporary-from-settings", "temporary-off-after-settings", "temporary-on", "temporary-off",
+    ]);
+    for (const action of result.actions) {
+      expect(action.passed, action.name).toBe(true);
+      expect(action.sameDocument, action.name).toBe(true);
+      expect(action.zoomPreserved, action.name).toBe(true);
+      expect(action.fontPreserved, action.name).toBe(true);
+    }
+    expect(result.navigation.map(check => check.name)).toEqual(["home", "codex"]);
+    for (const check of result.navigation) {
+      if (check.available) expect(check.clicks, check.name).toBe(1);
+      else expect(check.unchanged, `${check.name} is unavailable in this account variant; no substitute action`).toBe(true);
+      expect(check.sameDocument).toBe(true);
+    }
+    expect(result.hintReturns).toHaveLength(2);
+    for (const hint of result.hintReturns) {
+      if (!hint.available) continue;
+      expect(hint).toMatchObject({ home: true, composer: true, sameDocument: true, clicks: 1 });
     }
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });

@@ -120,3 +120,32 @@ test("warm-up failures retain only fixed cause messages, never raw browser diagn
   const expired = "warm-login: CHATGPT_TEST_SESSION_COOKIES has expired. Refresh the CI secret from the authenticated live profile.";
   assert.equal(warmupFailureDetail(privateValue + "\n" + expired), expired);
 });
+
+test("authenticated profiles do not need credentials or another warm-up", async () => {
+  const filename = path.resolve(__dirname, "../helpers/warm-live-profile.js");
+  const requireHelper = createRequire(filename);
+  for (const authenticated of [true, false]) {
+    let credentialReads = 0;
+    let warmups = 0;
+    const module = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+      __dirname: path.dirname(filename), module, process: { env: {} },
+      require: id => {
+        if (id === "fs") return {
+          readdirSync: () => authenticated ? [{ name: "Cookies", isDirectory: () => false }] : [],
+          readFileSync: file => {
+            if (path.basename(file) === "Cookies") return Buffer.from("next-auth.session-token");
+            credentialReads++;
+            throw new Error("Credentials intentionally unavailable");
+          },
+        };
+        if (id === "child_process") return { spawn: () => { warmups++; throw new Error("Unexpected warm-up"); } };
+        return requireHelper(id);
+      },
+    });
+    if (authenticated) await module.exports.ensureAuthenticatedProfile("/unused-profile");
+    else await assert.rejects(module.exports.ensureAuthenticatedProfile("/unused-profile"), /Missing ChatGPT test credentials/);
+    assert.equal(credentialReads, authenticated ? 0 : 1);
+    assert.equal(warmups, 0);
+  }
+});

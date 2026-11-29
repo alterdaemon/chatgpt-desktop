@@ -9,6 +9,7 @@ const fs = require("fs");
 const {
   clampZoomFactor,
   getBrowserUserAgent,
+  getChatGPTActionShortcut,
   getInitialUrl,
   getPermissionDecision,
   isAllowedExternalUrl,
@@ -46,6 +47,7 @@ let showShortcut = DEFAULT_SHOW_SHORTCUT;
 const REPO_URL = "https://github.com/alterdaemon/chatgpt-desktop";
 let cachedVimiumNavigationModule = "";
 let cachedSidebarUsageModule = "";
+let chatActionInFlight = false;
 
 app.commandLine.appendSwitch("disable-smooth-scrolling");
 app.commandLine.appendSwitch("disable-gpu-vsync");
@@ -375,6 +377,151 @@ function refreshMainWindow() {
   }
 
   mainWindow.reload();
+}
+
+// Serialized into the page only during a shortcut action. No listeners or
+// observers remain installed, and no page/account text leaves the renderer.
+function inspectChatActionPage(toggleExpected, watchConfirmation, navigationAction) {
+  const visible = element => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 6 || rect.height < 6 || rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth) return false;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0 || current.hasAttribute("inert") || current.getAttribute("aria-hidden") === "true") return false;
+    }
+    return true;
+  };
+  const home = location.pathname === "/";
+  const composer = [...document.querySelectorAll("#prompt-textarea, form [role='textbox'][contenteditable='true']")].some(visible);
+  const temporary = new URL(location.href).searchParams.get("temporary-chat") === "true";
+  const hasDialog = () => [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")].some(visible);
+  const blocked = hasDialog();
+  // Resolve the actual navigation control by its accessible name. Never use
+  // New Chat, sidebar toggling, a guessed URL, or a fixed screen coordinate.
+  const navigationControls = [...document.querySelectorAll("a, button, [role='link'], [role='button']")].filter(element => {
+    if (element.closest("article, [data-message-author-role], [data-chatgpt-search-message-ids], form[data-chatgpt-composer]")) return false;
+    const navigation = element.closest("nav, aside, [role='navigation'], #app-shell-sidebar");
+    const destination = element.getAttribute("data-sidebar-destination") === "builtin:codex";
+    return (destination || navigation || !element.closest("main, [role='main']")) && visible(element);
+  });
+  const navigationControl = action => {
+    // Verified on the actual sidebar DOM: this remains reliable even when the
+    // Codex name is carried only by an sr-only child rather than aria-label.
+    if (action === "codex") {
+      const destination = navigationControls.find(element => element.getAttribute("data-sidebar-destination") === "builtin:codex");
+      if (destination) return destination;
+    }
+    return navigationControls.find(element => {
+      const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ");
+      const names = [element.getAttribute("aria-label"), element.getAttribute("title"), labelledBy, element.innerText, element.textContent, element.querySelector("svg title")?.textContent];
+      return names.some(name => {
+        const normalized = (name || "").trim().replace(/\s+/g, " ").toLowerCase();
+        return action === "home" ? ["home", "go home", "go to home"].includes(normalized)
+          : /^(?:codex|open codex)(?:\s*\(opens in (?:a )?new tab\))?$/.test(normalized);
+      });
+    });
+  };
+  const homeControl = navigationControl("home");
+  const codexControl = navigationControl("codex");
+  let navigationClicked = false;
+  if (!blocked && ["home", "codex"].includes(navigationAction)) {
+    const control = navigationAction === "home" ? homeControl : codexControl;
+    if (control && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") {
+      const rect = control.getBoundingClientRect();
+      if (control.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
+        control.click();
+        navigationClicked = true;
+      }
+    }
+  }
+  const watchKey = "__chatgptDesktopActionConfirmation";
+  if (typeof watchConfirmation === "boolean") {
+    window[watchKey]?.observer.disconnect();
+    delete window[watchKey];
+    if (watchConfirmation) {
+      const observation = { seen: blocked };
+      observation.observer = new MutationObserver(() => { if (hasDialog()) observation.seen = true; });
+      observation.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "style", "class", "hidden", "aria-hidden"] });
+      window[watchKey] = observation;
+    }
+  }
+  const label = temporary ? "Turn off temporary chat" : "Temporary chat";
+  const button = [...document.querySelectorAll("button[aria-label]")].find(element => element.getAttribute("aria-label") === label && visible(element));
+  let clicked = false;
+  if (typeof toggleExpected === "boolean" && temporary === toggleExpected && composer && !blocked) {
+    if (button && !button.disabled && button.getAttribute("aria-disabled") !== "true") {
+      const rect = button.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (button.contains(top)) {
+        button.click();
+        clicked = true;
+      }
+    }
+  }
+  return { home, composer, temporary, blocked, clicked, togglePresent: Boolean(button), confirmationSeen: window[watchKey]?.seen === true,
+    homeControl: Boolean(homeControl), codexControl: Boolean(codexControl), navigationClicked };
+}
+
+async function runChatGPTAction(action) {
+  if (!isOnApplicationPage() || chatActionInFlight) return;
+  chatActionInFlight = true;
+  const window = mainWindow;
+  const inspect = (expected, watch, navigation) => {
+    if (window !== mainWindow || !isOnApplicationPage(window)) throw new Error("Application page unavailable");
+    return window.webContents.executeJavaScript(`(${inspectChatActionPage})(${typeof expected === "boolean" ? expected : "undefined"}, ${typeof watch === "boolean" ? watch : "undefined"}, ${JSON.stringify(navigation) || "undefined"})`, true);
+  };
+  // Bounded, action-time waits only; nothing is scheduled while idle.
+  const waitFor = async predicate => {
+    let deadline = Date.now() + 5000;
+    let confirmationSeen = false;
+    let state;
+    do {
+      state = await inspect();
+      if (state.blocked || (state.confirmationSeen && !confirmationSeen)) {
+        if (!confirmationSeen) deadline = Date.now() + 30000;
+        confirmationSeen = true;
+      }
+      if (!state.blocked && (predicate(state) || confirmationSeen)) {
+        return { ...state, cancelled: confirmationSeen && !predicate(state) };
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    return state;
+  };
+  try {
+    let state = await inspect();
+    if (state.blocked) return;
+    if (action === "home" || action === "codex") {
+      // Dispatch exactly one existing button action, even on / or a same-URL
+      // secondary surface. The site's handler owns routing and confirmations.
+      const activation = await inspect(undefined, undefined, action);
+      if (!activation.navigationClicked) console.warn("ChatGPT navigation control unavailable.");
+      return;
+    }
+    // Remember even a quickly cancelled dialog between action-time probes.
+    await inspect(undefined, true);
+    if (!state.home && (!state.composer || !state.togglePresent)) {
+      // Only temporary-chat setup needs a new-chat composer. Alt+Q/Alt+X never
+      // take this path: Home and Codex are separate navigation actions.
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "O", modifiers: ["control", "shift"] });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "O", modifiers: ["control", "shift"] });
+      state = await waitFor(page => page.home && page.composer);
+      if (state.blocked || !state.home || !state.composer) return;
+    }
+    await inspect(undefined, true);
+    const previousMode = state.temporary;
+    const activation = await inspect(previousMode);
+    if (!activation.clicked) return;
+    state = await waitFor(page => page.temporary !== previousMode && page.composer && page.togglePresent);
+    if (!state.blocked && !state.cancelled && state.temporary === previousMode) {
+      console.warn("Temporary chat did not change mode.");
+    }
+  } catch {
+    console.warn("ChatGPT shortcut action unavailable.");
+  } finally {
+    try { await inspect(undefined, false); } catch {}
+    chatActionInFlight = false;
+  }
 }
 
 function openChatGPTSettings() {
@@ -793,6 +940,13 @@ function createWindow() {
 
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") {
+      return;
+    }
+
+    const chatAction = getChatGPTActionShortcut(input);
+    if (chatAction && isOnApplicationPage()) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) runChatGPTAction(chatAction);
       return;
     }
 

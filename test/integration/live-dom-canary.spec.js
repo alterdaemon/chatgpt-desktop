@@ -77,6 +77,18 @@ test("the signed-in app still matches the stylesheet and Vimium assumptions", as
     "The signed-in DOM audit failed. A site challenge is not evidence that authentication expired."
   ).toBeUndefined();
   expect(audit.routes.length).toBeGreaterThan(0);
+  expect(audit.routes.find(route => route.route === "conversation")?.edges,
+    "The live canary must exercise conversation edges, not pass on a home-only audit").toBeDefined();
+  expect(audit.chatSwitches, "Exercise three chats and return to the first without document/controller resets").toHaveLength(4);
+  expect(audit.chatSwitches.map(check => check.visited)).toEqual([1, 2, 3, 3]);
+  for (const check of audit.chatSwitches) {
+    expect(check.sameDocument).toBe(true);
+    expect(check.sameController).toBe(true);
+    expect(check.fromExactBottom).toBe(true);
+    expect(check.nativeClicks).toBe(1);
+    expect(check.shiftedNativeClicks).toBe(1);
+    expect(check.topSettled).toBe(true);
+  }
   test.info().annotations.push({
     type: "coverage-boundary",
     description: "The usage snapshots here check structure/format only. Persistence (idle, hover, after hover, reload) is verified against the real meter by live-usage.spec.js.",
@@ -129,6 +141,11 @@ test("the signed-in app still matches the stylesheet and Vimium assumptions", as
     expect(route.hints.frameOutlines, `${route.route} page: hint mode must not paint a bright frame outline`).toBe(0);
     expect(route.hints.siblingFrameRings, `${route.route} page: the decorative transcript peer ring must not be painted`).toBe(0);
     if (route.route === "conversation") expect(route.transcriptFocused, "background click must focus the real transcript before f").toBe(true);
+    if (route.edges) {
+      expect(route.edges.nativeClicks, "G activates the site's own bottom control").toBe(1);
+      expect(route.edges.shiftedNativeClicks, "Shift+g overrides a pending g and activates the native bottom control").toBe(1);
+      expect(route.edges.fromExactBottom, "gg works from the exact bottom of an overflowing live transcript").toBe(true);
+    }
 
     // With the pointer over the sidebar list, j scrolls the list and leaves the thread alone.
     if (route.sidebarScroll) {

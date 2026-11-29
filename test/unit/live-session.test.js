@@ -1,6 +1,32 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const { parseSessionCookies } = require("../helpers/live-session");
+const { loadCredentials } = require("../helpers/warm-live-profile");
+
+test("loads local credentials from workspace internal/.env and preserves environment overrides", (t) => {
+  const names = ["CHATGPT_TEST_EMAIL", "CHATGPT_TEST_PASSWORD"];
+  const previous = names.map((name) => process.env[name]);
+  t.after(() => names.forEach((name, index) => {
+    if (previous[index] === undefined) delete process.env[name];
+    else process.env[name] = previous[index];
+  }));
+  names.forEach((name) => delete process.env[name]);
+
+  const read = t.mock.method(fs, "readFileSync", (filename, encoding) => {
+    assert.equal(filename, path.resolve(__dirname, "..", "..", "..", "internal", ".env"));
+    assert.equal(encoding, "utf8");
+    return "# fixture\nuser= fixture@example.test \npassword= fixture=value= \n";
+  });
+  assert.deepEqual(loadCredentials(), { email: "fixture@example.test", password: "fixture=value=" });
+
+  process.env.CHATGPT_TEST_EMAIL = "override@example.test";
+  assert.deepEqual(loadCredentials(), { email: "override@example.test", password: "fixture=value=" });
+  process.env.CHATGPT_TEST_PASSWORD = "override=value";
+  assert.deepEqual(loadCredentials(), { email: "override@example.test", password: "override=value" });
+  assert.equal(read.mock.callCount(), 2);
+});
 
 const cookie = {
   name: "__Secure-next-auth.session-token",

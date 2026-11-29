@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.9.0] - 2026-11-29
+
+### Added
+- `Alt+Q` activates the Home rail button. `Alt+X` activates the sidebar Codex button.
+- `Ctrl+T` switches temporary chat on or off using ChatGPT's own controls; from a non-chat view it returns home and enables temporary chat. Website confirmations remain in place. All three shortcuts work while typing and with Vimium disabled, apply only within the focused app, and ignore held-key repeats.
+
+### Fixed
+- Vimium hints no longer mix labels such as `A` and `AA`, which made some complete labels impossible to activate. Pages with more than 26 targets now use two letters for every hint. Home/Back clicks and the distinction between `f` and Shift+F are unchanged.
+- Fixed the release Flatpak build's validation command.
+- `gg` follows older history to the beginning without repeatedly jumping when the page changes layout. `G` activates ChatGPT's Scroll to bottom button. Both work after switching conversations, including when earlier chats remain cached in the page.
+- Fixed conversation edge commands choosing embedded scrollable content at the bottom of a chat. `Shift+G` also runs the bottom action when a `g` sequence is pending.
+
 ## [1.8.0] - 2026-11-27
 
 ### Added

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chat action fixture</title>
+<style>body { margin: 16px; } button { padding: 8px; } #app-shell-sidebar { margin-top:32px; } #prompt-textarea { width: 400px; height: 100px; } [role="alertdialog"] { position: fixed; inset: 100px; background: white; border: 1px solid black; z-index: 10; } #busy-controls { display: grid; grid-template-columns: repeat(12, 64px); gap: 2px; } #busy-controls button { height: 28px; padding: 0; }</style>
+</head><body>
+<nav aria-label="Primary navigation"><button id="home" aria-label="Home">Home</button><button id="codex" type="button" data-sidebar-destination="builtin:codex" data-slate-sidebar-peek-area="home" data-slate-sidebar-peek-product-mode="codex" aria-expanded="false" data-state="closed"><span class="sr-only">Codex</span></button><button id="new-chat">New chat</button></nav>
+<aside id="app-shell-sidebar"><nav><button id="back" role="link">Back</button></nav></aside>
+<main id="view"></main><div id="busy-controls"></div>
+<script>
+  window.__actionCounts = { home: 0, codex: 0, newChat: 0, temporary: 0, back: 0, pageKeys: 0, submitted: 0 };
+  window.__requireConfirmation = false;
+  window.__transitionDelay = 0;
+  window.__temporaryUnavailable = false;
+  window.__temporaryDisabled = false;
+  window.__surface = "chat";
+  const view = document.querySelector("#view");
+  const temporary = () => new URL(location.href).searchParams.get("temporary-chat") === "true";
+  function route(target) {
+    history.pushState(history.state, "", target);
+    render();
+  }
+  function transition(action) {
+    if (window.__requireConfirmation) {
+      if (document.querySelector('[role="alertdialog"]')) return;
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "alertdialog");
+      dialog.innerHTML = '<h2>Leave draft?</h2><button id="cancel">Cancel</button><button id="continue">Continue</button>';
+      dialog.querySelector("#cancel").onclick = () => dialog.remove();
+      dialog.querySelector("#continue").onclick = () => { dialog.remove(); action(); };
+      document.body.append(dialog);
+    } else if (window.__transitionDelay) setTimeout(action, window.__transitionDelay);
+    else action();
+  }
+  function render() {
+    const chat = (location.pathname === "/" || location.pathname.startsWith("/c/")) && window.__surface === "chat";
+    view.innerHTML = chat
+      ? `<header><button id="temporary" aria-label="${temporary() ? "Turn off temporary chat" : "Temporary chat"}" ${window.__temporaryDisabled ? "disabled" : ""}>${temporary() ? "Turn off" : "Temporary chat"}</button></header><h1>${temporary() ? "Temporary chat" : location.pathname === "/" ? "Home" : "Conversation"}</h1><form data-chatgpt-composer><textarea id="prompt-textarea" aria-label="Message"></textarea></form>`
+      : `<h1>${location.pathname.startsWith("/settings") ? "Settings" : location.pathname.startsWith("/projects") || window.__surface === "projects" ? "Projects" : location.pathname === "/codex" ? "Codex" : "Schedules"}</h1><input id="view-input" aria-label="View input">`;
+    if (window.__temporaryUnavailable) document.querySelector("#temporary")?.remove();
+    document.querySelector("#temporary")?.addEventListener("click", () => {
+      window.__actionCounts.temporary++;
+      const target = temporary() ? "/" : "/?temporary-chat=true";
+      transition(() => route(target));
+    });
+    document.querySelector("form")?.addEventListener("submit", event => { event.preventDefault(); window.__actionCounts.submitted++; });
+  }
+  document.querySelector("#back").onclick = () => { window.__actionCounts.back++; route("/"); };
+  document.querySelector("#home").onclick = () => {
+    window.__actionCounts.home++;
+    if (location.pathname === "/" && window.__surface === "chat") return;
+    transition(() => { window.__surface = "chat"; route("/"); });
+  };
+  document.querySelector("#codex").onclick = () => {
+    window.__actionCounts.codex++;
+    transition(() => route("/codex"));
+  };
+  document.querySelector("#new-chat").onclick = () => {
+    window.__actionCounts.newChat++;
+    transition(() => { window.__surface = "chat"; route("/"); });
+  };
+  window.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      document.querySelector("#new-chat").click();
+    } else if ((event.ctrlKey && /^[bt]$/i.test(event.key)) || (event.altKey && /^[qxb]$/i.test(event.key))) window.__actionCounts.pageKeys++;
+  });
+  window.addEventListener("popstate", render);
+  render();
+</script></body></html>

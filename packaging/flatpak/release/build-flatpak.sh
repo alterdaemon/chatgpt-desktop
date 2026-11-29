@@ -13,7 +13,7 @@ VERSION="$(node -p "require(process.argv[1]).version" "${ROOT_DIR}/package.json"
 ARCH="$(flatpak --default-arch)"
 BUNDLE_PATH="${ROOT_DIR}/dist/chatgpt-desktop_${VERSION}_${ARCH}.flatpak"
 
-npm run validate:flatpak-assets
+npm run validate:flatpak:release
 
 if [ ! -x "${APP_BINARY_PATH}" ]; then
   npm run build:linux:dir

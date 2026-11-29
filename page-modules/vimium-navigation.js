@@ -16,6 +16,7 @@
   const MAX_HINT_CANDIDATES = 420;
   const KEY_SEQUENCE_TIMEOUT_MS = 1500;
   const MIN_VISIBLE_HINT_SIZE = 6;
+  const HISTORY_JUMP_TIMEOUT_MS = 60000;
   // Hints and scrolling work from roles, visibility and layout rather than from the identity
   // of site containers, so a site redesign that renames or moves them cannot remove a region
   // of the window from navigation.
@@ -97,6 +98,11 @@
 
     const rects = Array.from(element.getClientRects()).filter((rect) => rect.width > MIN_VISIBLE_HINT_SIZE && rect.height > MIN_VISIBLE_HINT_SIZE);
     return rects.some((rect) => rect.bottom >= 0 && rect.right >= 0 && rect.top <= window.innerHeight && rect.left <= window.innerWidth);
+  }
+
+  function getActiveTranscript() {
+    // SPA navigation retains earlier conversations in hidden DOM subtrees.
+    return [...document.querySelectorAll("main [data-app-action-timeline-scroll]")].find(isVisible) || null;
   }
 
   function getVisibleHintMetrics(element) {
@@ -276,7 +282,7 @@
 
   function findScrollableAtPoint(x, y, axis) {
     for (const element of document.elementsFromPoint(x, y)) {
-      if (!isHintOverlayElement(element) && isScrollable(element, axis)) {
+      if (!isHintOverlayElement(element) && isScrollable(element, axis) && isVisible(element)) {
         return element;
       }
     }
@@ -292,7 +298,7 @@
     const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     for (let current = activeElement; current; current = current.parentElement) {
-      if (isScrollable(current, axis)) {
+      if (isScrollable(current, axis) && isVisible(current)) {
         return current;
       }
     }
@@ -309,6 +315,13 @@
     }
 
     const main = document.querySelector("main");
+    // The default is the conversation itself, not whichever nested code/card
+    // scroller happens to pass under a viewport probe as the thread moves.
+    // Explicit focus and pointer contexts above still take precedence.
+    if (axis === "y") {
+      const transcript = getActiveTranscript();
+      if (transcript && isScrollable(transcript, axis)) return transcript;
+    }
     const mainRect = main instanceof HTMLElement ? main.getBoundingClientRect() : null;
     const hasMainRect = mainRect && mainRect.width > 0 && mainRect.height > 0;
     const regionLeft = hasMainRect ? Math.max(0, mainRect.left) : 0;
@@ -445,36 +458,31 @@
     const codes = [];
     let length = 1;
 
-    while (codes.length < count) {
-      const startCount = codes.length;
-
-      const build = (prefix, remaining) => {
-        if (codes.length >= count) {
-          return;
-        }
-
-        if (remaining === 0) {
-          codes.push(prefix);
-          return;
-        }
-
-        for (const char of HINT_ALPHABET) {
-          build(prefix + char, remaining - 1);
-          if (codes.length >= count) {
-            return;
-          }
-        }
-      };
-
-      build("", length);
-
-      if (codes.length === startCount) {
-        break;
-      }
-
+    // Every label in a session has the same length: mixing a with aa makes
+    // the complete label a impossible to select with prefix-based matching.
+    while (HINT_ALPHABET.length ** length < count) {
       length += 1;
     }
 
+    const build = (prefix, remaining) => {
+      if (codes.length >= count) {
+        return;
+      }
+
+      if (remaining === 0) {
+        codes.push(prefix);
+        return;
+      }
+
+      for (const char of HINT_ALPHABET) {
+        build(prefix + char, remaining - 1);
+        if (codes.length >= count) {
+          return;
+        }
+      }
+    };
+
+    build("", length);
     return codes;
   }
 
@@ -586,6 +594,7 @@
       this.frameRingStyles = [];
       this.pendingSequence = "";
       this.pendingSequenceTimer = null;
+      this.historyJump = null;
       // Last known pointer position, used to choose which scrollable region keys act on.
       this.pointer = null;
       this.boundPointerMove = (event) => {
@@ -594,14 +603,17 @@
       this.boundKeydown = (event) => this.handleKeydown(event);
       this.boundPageCleanup = () => {
         this.exitHintMode();
+        this.cancelHistoryJump();
       };
       this.boundVisibilityCleanup = () => {
         if (document.hidden) {
           this.exitHintMode();
+          this.cancelHistoryJump();
         }
       };
       this.boundHintModeCleanup = () => {
         this.exitHintMode();
+        this.cancelHistoryJump();
       };
       this.boundRouteCleanup = () => {
         if (!this.enabled) {
@@ -609,6 +621,8 @@
         }
 
         this.exitHintMode();
+        this.cancelHistoryJump();
+        this.pointer = null;
       };
     }
 
@@ -645,6 +659,7 @@
       this.restoreHistory();
       this.exitHintMode();
       this.clearPendingSequence();
+      this.cancelHistoryJump();
     }
 
     attachHintModeListeners() {
@@ -696,9 +711,11 @@
         this.originalHistoryMethods[methodName] = original;
 
         history[methodName] = (...args) => {
+          const previousUrl = location.href;
           const result = original.apply(history, args);
           if (this.enabled) {
-            this.exitHintMode();
+            if (location.href !== previousUrl) this.boundRouteCleanup();
+            else if (this.hintMode) this.exitHintMode();
           }
           return result;
         };
@@ -729,6 +746,8 @@
         return;
       }
 
+      if (event.key !== "Shift" && event.key !== "CapsLock") this.cancelHistoryJump();
+
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
@@ -758,7 +777,7 @@
 
       switch (event.key.toLowerCase()) {
         case "g":
-          if (event.key === "G") {
+          if (event.key === "G" || event.shiftKey) {
             this.clearPendingSequence();
             event.preventDefault();
             event.stopPropagation();
@@ -816,6 +835,11 @@
       }
 
       if (event.key === "Escape") {
+        this.clearPendingSequence();
+        return false;
+      }
+
+      if (event.key.toLowerCase() === "g" && (event.key === "G" || event.shiftKey)) {
         this.clearPendingSequence();
         return false;
       }
@@ -992,7 +1016,28 @@
     }
 
     scrollToEdge(edge) {
-      const target = pickScrollTarget("y", this.pointer);
+      let target = pickScrollTarget("y", this.pointer);
+      const transcript = getActiveTranscript();
+      // A resting pointer over an embedded code/card scroller must not turn a
+      // conversation-edge command into a jump inside that incidental content.
+      // Deliberately focused nested regions and the sidebar retain their context.
+      if (transcript instanceof HTMLElement && target !== transcript && transcript.contains(target) &&
+          !target.contains(document.activeElement)) target = transcript;
+      const inConversation = transcript instanceof HTMLElement && (target === transcript ||
+        ((target === document.scrollingElement || target === document.documentElement) && !isScrollable(transcript, "y")));
+      if (inConversation) {
+        if (edge === "bottom") {
+          const button = [...document.querySelectorAll("main button")].find(element =>
+            /^(?:scroll|jump) to (?:the )?(?:bottom|latest)$/i.test(element.getAttribute("aria-label") || element.getAttribute("title") || "") && isVisible(element));
+          if (button) {
+            button.click();
+            return;
+          }
+        } else {
+          this.startHistoryJump(transcript);
+          return;
+        }
+      }
       const top = edge === "top" ? 0 : target.scrollHeight;
 
       if (target && typeof target.scrollTo === "function") {
@@ -1001,6 +1046,121 @@
       }
 
       window.scrollTo({ top, behavior: "auto" });
+    }
+
+    cancelHistoryJump() {
+      const jump = this.historyJump;
+      if (!jump) return;
+      this.historyJump = null;
+      jump.observer.disconnect();
+      jump.resizeObserver?.disconnect();
+      window.clearTimeout(jump.timeout);
+      if (jump.frame) window.cancelAnimationFrame(jump.frame);
+      jump.target.removeEventListener("scroll", jump.scroll);
+      for (const type of ["wheel", "touchstart", "pointerdown", "click"]) window.removeEventListener(type, jump.cancel, true);
+    }
+
+    startHistoryJump(target) {
+      this.cancelHistoryJump();
+      const selector = "[data-chatgpt-search-message-ids], [data-testid^='conversation-turn-'], [data-message-author-role]";
+      const units = () => [...target.querySelectorAll(selector)].filter(element => element.getClientRects().length > 0);
+      const identify = element => element ? {
+        element,
+        key: element.getAttribute("data-chatgpt-search-message-ids") || element.getAttribute("data-testid") || element.getAttribute("data-message-id"),
+      } : null;
+      const head = () => {
+        const first = target.querySelector(selector);
+        return identify(first?.getClientRects().length ? first : units()[0]);
+      };
+      const same = (left, right) => Boolean(left && right && (left.key && right.key ? left.key === right.key : left.element === right.element));
+      const first = head();
+      const jump = { target, url: location.href, frame: null, first, alignedFrames: 0, settleFrames: 1,
+        pendingAnchors: [], accountedTop: target.scrollTop,
+        seen: new Set(first ? [first.key || first.element] : []) };
+      jump.cancel = () => this.cancelHistoryJump();
+      const current = () => this.historyJump === jump && target.isConnected && location.href === jump.url && getActiveTranscript() === target;
+      const consumeAnchoring = () => {
+        const movement = target.scrollTop - jump.accountedTop;
+        jump.accountedTop = target.scrollTop;
+        let height = 0;
+        for (let index = 0; index < jump.pendingAnchors.length; index++) {
+          height += jump.pendingAnchors[index];
+          if (movement > 1 && Math.abs(movement - height) <= 1) {
+            // One write may restore several prepended pages at once. Consume
+            // their geometry before correction, never again in the next frame.
+            jump.pendingAnchors.splice(0, index + 1);
+            return true;
+          }
+        }
+        return false;
+      };
+      const align = () => {
+        jump.frame = null;
+        if (this.historyJump !== jump) return;
+        if (!current()) { this.cancelHistoryJump(); return; }
+        consumeAnchoring();
+        // A bounded frame burst settles browser anchoring without restarting a
+        // smooth animation or turning every scroll/resize into another command.
+        target.scrollTo({ top: 0, behavior: "instant" });
+        jump.accountedTop = target.scrollTop;
+        const first = head();
+        if (first?.element.matches("[data-testid='conversation-turn-0']") && target.scrollTop <= 1) {
+          if (++jump.alignedFrames >= 2 && jump.pendingAnchors.length === 0) { this.cancelHistoryJump(); return; }
+        } else jump.alignedFrames = 0;
+        if (jump.settleFrames > 0) {
+          jump.settleFrames--;
+          jump.frame = window.requestAnimationFrame(align);
+        }
+      };
+      const queueAlignment = () => {
+        jump.alignedFrames = 0;
+        jump.settleFrames = 1;
+        if (!jump.frame) jump.frame = window.requestAnimationFrame(align);
+      };
+      jump.queue = () => {
+        if (this.historyJump !== jump) return;
+        if (!target.isConnected || location.href !== jump.url) { jump.cancel(); return; }
+        const next = head();
+        if (same(next, jump.first)) { jump.first = next; return; }
+        if (!next || jump.seen.has(next.key || next.element)) return;
+        if (!jump.first) {
+          // The command can arrive before the visible transcript hydrates.
+          if (!current()) { jump.cancel(); return; }
+          jump.first = next;
+          jump.seen.add(next.key || next.element);
+          queueAlignment();
+          return;
+        }
+        // Real prepends move the previous oldest message after a new one.
+        // Stable keys survive React recreating those rows; node churn alone
+        // (or a virtualizer cycling through already seen heads) is not progress.
+        const previous = units().find(element => same(identify(element), jump.first)) ||
+          (target.contains(jump.first.element) ? jump.first.element : null);
+        if (!previous || !(next.element.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+        if (!current()) { jump.cancel(); return; }
+        const height = previous.getBoundingClientRect().top - next.element.getBoundingClientRect().top;
+        if (height > 1) jump.pendingAnchors.push(height);
+        jump.first = next;
+        jump.seen.add(next.key || next.element);
+        queueAlignment();
+      };
+      jump.scroll = () => {
+        if (this.historyJump !== jump) return;
+        if (!current()) { jump.cancel(); return; }
+        // Arbitrary reflow/scrolling is not evidence of older-page anchoring.
+        if (consumeAnchoring()) queueAlignment();
+      };
+      jump.observer = new MutationObserver(jump.queue);
+      jump.observer.observe(target, { childList: true, subtree: true });
+      if (typeof ResizeObserver === "function") {
+        jump.resizeObserver = new ResizeObserver(() => { if (this.historyJump === jump && !current()) jump.cancel(); });
+        jump.resizeObserver.observe(target);
+      }
+      target.addEventListener("scroll", jump.scroll, { passive: true });
+      for (const type of ["wheel", "touchstart", "pointerdown", "click"]) window.addEventListener(type, jump.cancel, { capture: true, passive: true });
+      jump.timeout = window.setTimeout(jump.cancel, HISTORY_JUMP_TIMEOUT_MS);
+      this.historyJump = jump;
+      align();
     }
 
     focusPrimaryInput() {

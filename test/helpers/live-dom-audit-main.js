@@ -183,10 +183,10 @@ const evaluate = (wc, fn, ...args) =>
   wc.executeJavaScript(`(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`, true);
 const run = (wc, source) => wc.executeJavaScript(source, true);
 
-async function press(wc, key) {
-  wc.sendInputEvent({ type: "keyDown", keyCode: key });
-  wc.sendInputEvent({ type: "char", keyCode: key });
-  wc.sendInputEvent({ type: "keyUp", keyCode: key });
+async function press(wc, key, modifiers = []) {
+  wc.sendInputEvent({ type: "keyDown", keyCode: key, modifiers });
+  wc.sendInputEvent({ type: "char", keyCode: key, modifiers });
+  wc.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
   await sleep(450);
 }
 
@@ -204,6 +204,108 @@ async function waitReady(wc, timeoutMs) {
     if (state.ready) return state;
   }
   return state;
+}
+
+function activeTranscript() {
+  return [...document.querySelectorAll("main [data-app-action-timeline-scroll]")].find(element => {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (style.display === "none" || style.visibility === "hidden" || +style.opacity <= .01 || current.getAttribute("aria-hidden") === "true") return false;
+    }
+    return true;
+  });
+}
+
+async function switchConversation(wc, index) {
+  // Conversation addresses remain inside the renderer and never enter audit output.
+  const point = await run(wc, `(() => {
+    const state = window.__edgeAuditNavigation;
+    const target = state.destinations[${index}];
+    const link = [...document.querySelectorAll('#app-shell-sidebar a[href^="/c/"]')].find(element => element.href === target);
+    if (!link) return null;
+    state.previous = (${activeTranscript})();
+    link.scrollIntoView({ block: "nearest" });
+    const rect = link.getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+  })()`);
+  if (!point) throw new Error("conversation-navigation-unavailable");
+  wc.sendInputEvent({ type: "mouseMove", ...point });
+  wc.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...point });
+  wc.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...point });
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const changed = await run(wc, `(() => {
+      const state = window.__edgeAuditNavigation, current = (${activeTranscript})();
+      return Boolean(state && current && current !== state.previous && location.href === state.destinations[${index}]);
+    })()`);
+    if (changed) { await sleep(500); return; }
+    await sleep(100);
+  }
+  throw new Error("conversation-navigation-not-rendered");
+}
+
+async function auditEdges(wc) {
+  const window = wc.getOwnerBrowserWindow();
+  const bounds = window.getBounds();
+  const zoom = wc.getZoomFactor();
+  const inspect = () => run(wc, `(() => {
+    const target = (${activeTranscript})();
+    const button = [...document.querySelectorAll('main button[aria-label="Scroll to bottom"]')].find(element => element.getBoundingClientRect().width > 0);
+    let nativeAvailable = Boolean(button);
+    for (let el = button; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || +style.opacity <= .01 || el.getAttribute("aria-hidden") === "true") nativeAvailable = false;
+    }
+    return { scrollable: Boolean(target && target.scrollHeight - target.clientHeight > 8),
+      atTop: Boolean(target && target.scrollTop <= 1),
+      atBottom: Boolean(target && Math.abs(target.scrollHeight - target.clientHeight - target.scrollTop) <= 1.5),
+      nativeAvailable, clicks: window.__edgeAuditClicks || 0, topCalls: window.__edgeAuditTopCalls || 0 };
+  })()`);
+  const wait = async predicate => {
+    const deadline = Date.now() + 10000;
+    let state;
+    do { state = await inspect(); if (predicate(state)) return state; await sleep(100); } while (Date.now() < deadline);
+    throw new Error("conversation-edge-check-failed");
+  };
+  try {
+    // Make a real short conversation overflow without changing its DOM or sending
+    // another prompt. The ordinary layout/theme audit has already completed.
+    window.setSize(bounds.width, 640);
+    wc.setZoomFactor(3);
+    await sleep(1000);
+    await run(wc, `(() => {
+      const target = (${activeTranscript})();
+      if (!target) throw new Error("transcript-unavailable");
+      document.activeElement?.blur(); window.getSelection()?.removeAllRanges();
+      target.scrollTo({ top: target.scrollHeight, behavior: "instant" });
+      window.__edgeAuditClicks = 0;
+      window.__edgeAuditListener = event => { if (event.target.closest('main button[aria-label="Scroll to bottom"]')) window.__edgeAuditClicks++; };
+      document.addEventListener("click", window.__edgeAuditListener, true);
+    })()`);
+    await wait(state => state.scrollable && state.atBottom);
+    await press(wc, "g"); await press(wc, "g");
+    await wait(state => state.atTop && state.nativeAvailable);
+    await sleep(100);
+    const settledCalls = (await inspect()).topCalls;
+    await sleep(800);
+    const settled = await inspect();
+    if (!settled.atTop || settled.topCalls !== settledCalls) throw new Error("conversation-top-feedback");
+    await press(wc, "G", ["shift"]);
+    await wait(state => state.atBottom && state.clicks === 1);
+    await press(wc, "g"); await press(wc, "g");
+    await wait(state => state.atTop && state.nativeAvailable);
+    await press(wc, "g"); await press(wc, "g", ["shift"]);
+    await wait(state => state.atBottom && state.clicks === 2);
+    return { fromExactBottom: true, nativeClicks: 1, shiftedNativeClicks: 1, topSettled: true, fullHistoryExhaustionVerified: false };
+  } finally {
+    await press(wc, "Escape").catch(() => {});
+    await run(wc, 'document.removeEventListener("click", window.__edgeAuditListener, true); delete window.__edgeAuditListener; document.activeElement?.blur(); window.getSelection()?.removeAllRanges()').catch(() => {});
+    wc.setZoomFactor(zoom);
+    window.setBounds(bounds);
+    await sleep(300);
+  }
 }
 
 function finish(result, code) {
@@ -247,6 +349,10 @@ async function auditRoute(wc, route, css) {
   result.hints = await evaluate(wc, auditHints);
   await press(wc, "Escape");
 
+  if (route === "conversation") {
+    result.edges = await auditEdges(wc);
+  }
+
   // Scrolling by pointer: hover the sidebar list and press j, then check which region moved.
   const list = result.themes[themes[0]].sidebarList;
   if (list && list.scrollable) {
@@ -288,14 +394,38 @@ app.on("browser-window-created", (_event, win) => {
       result.routes.push(await auditRoute(wc, "home", css));
 
       if (process.env.AUDIT_CONVERSATION === "1") {
-        const href = await run(wc, `(() => { const a = document.querySelector("a[href^='/c/']"); return a ? a.getAttribute("href") : null; })()`);
-        if (href) {
-          await wc.loadURL("https://chatgpt.com" + href);
-          await waitReady(wc, 45000);
-          await sleep(4000);
-          if (css) { await wc.insertCSS(css); await sleep(600); }
-          result.routes.push(await auditRoute(wc, "conversation", css));
+        const available = await run(wc, `(() => {
+          const destinations = [...new Set([...document.querySelectorAll('#app-shell-sidebar a[href^="/c/"]')].map(element => element.href))].slice(0, 3);
+          window.__edgeAuditNavigation = { destinations, controller: window.__chatgptDesktopVimiumNavigation, document: {}, visited: new Set() };
+          window.__edgeAuditDocument = window.__edgeAuditNavigation.document;
+          window.__edgeAuditTopCalls = 0;
+          const original = Element.prototype.scrollTo;
+          Element.prototype.scrollTo = function(...args) {
+            if (this.matches("[data-app-action-timeline-scroll]") && args[0]?.top === 0) window.__edgeAuditTopCalls++;
+            return original.apply(this, args);
+          };
+          return destinations.length;
+        })()`);
+        if (available < 3) throw new Error("conversation-navigation-precondition");
+        result.chatSwitches = [];
+        for (const index of [0, 1, 2, 0]) {
+          await switchConversation(wc, index);
+          const identity = await run(wc, `(() => {
+            const state = window.__edgeAuditNavigation;
+            state.visited.add(location.href);
+            return { sameDocument: window.__edgeAuditDocument === state.document,
+              sameController: state.controller === window.__chatgptDesktopVimiumNavigation, visited: state.visited.size };
+          })()`);
+          if (result.chatSwitches.length === 0) {
+            const route = await auditRoute(wc, "conversation", css);
+            result.routes.push(route);
+            result.chatSwitches.push({ ...identity, ...route.edges });
+          } else {
+            await press(wc, "Escape");
+            result.chatSwitches.push({ ...identity, ...await auditEdges(wc) });
+          }
         }
+        await run(wc, "delete window.__edgeAuditNavigation; delete window.__edgeAuditDocument");
       }
       finish(result, 0);
     } catch {

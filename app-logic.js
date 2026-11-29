@@ -104,6 +104,15 @@ function isChatGPTSettingsShortcut(input) {
     (input.key === "," || (input.code === "Comma" && !input.shift));
 }
 
+function getChatGPTActionShortcut(input) {
+  if (input.type !== "keyDown" || input.shift || input.meta || input.isComposing) {
+    return null;
+  }
+  const key = (input.key || "").toLowerCase();
+  if (input.alt && !input.control) return key === "q" ? "home" : key === "x" ? "codex" : null;
+  return input.control && !input.alt && key === "t" ? "temporary" : null;
+}
+
 function normalizeSettings(settings, defaults) {
   const normalized = { ...defaults };
 
@@ -182,6 +191,7 @@ module.exports = {
   DEFAULT_INITIAL_URL,
   clampZoomFactor,
   getBrowserUserAgent,
+  getChatGPTActionShortcut,
   getInitialUrl,
   getPermissionDecision,
   isAllowedExternalUrl,

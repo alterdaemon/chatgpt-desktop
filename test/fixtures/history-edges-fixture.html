@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lazy transcript fixture</title>
+<style>body{margin:16px}main{margin-left:180px;width:700px}#chat{height:250px;overflow:auto;border:1px solid black}article{height:100px}#sidebar{position:absolute;left:0;top:0;width:150px;height:250px;overflow:auto}#sidebar div{height:1000px}</style>
+</head><body><aside id="sidebar" tabindex="0"><div>Sidebar</div></aside><main><div id="chat" tabindex="0" role="region" data-app-action-timeline-scroll><div id="content"></div></div><button id="bottom" aria-label="Scroll to bottom">Down</button></main>
+<script>
+  const chat=document.querySelector("#chat"), content=document.querySelector("#content");
+  window.__first=12;window.__pages=0;window.__olderDelay=120;window.__bottomClicks=0;window.__loading=false;
+  function article(index){const el=document.createElement("article");el.setAttribute("data-testid",`conversation-turn-${index}`);el.textContent=`Fixture turn ${index}`;return el;}
+  for(let i=12;i<22;i++)content.append(article(i));
+  chat.scrollTop=400;
+  chat.addEventListener("scroll",()=>{
+    if(chat.scrollTop>1||window.__loading||window.__first===0)return;
+    window.__loading=true;chat.setAttribute("aria-busy","true");
+    setTimeout(()=>{
+      const before=chat.scrollHeight;
+      const first=Math.max(0,window.__first-4);
+      for(let i=window.__first-1;i>=first;i--)content.prepend(article(i));
+      window.__first=first;window.__pages++;
+      history.replaceState(history.state,"",location.href); // Scroll restoration is not route navigation.
+      // Mirror the site's viewport anchoring after an older page is inserted.
+      chat.scrollTop+=chat.scrollHeight-before;
+      window.__loading=false;chat.setAttribute("aria-busy","false");
+    },window.__olderDelay);
+  });
+  document.querySelector("#bottom").onclick=()=>{
+    window.__bottomClicks++;
+    content.replaceChildren(...Array.from({length:10},(_,i)=>article(90+i)));
+    chat.scrollTop=chat.scrollHeight;
+  };
+  const active=new Set(), activeResize=new Set();
+  const historyHosts=new WeakSet([chat]), historyContents=new WeakSet([content]);
+  const NativeMutation=MutationObserver, NativeResize=ResizeObserver;
+  window.MutationObserver=class extends NativeMutation{observe(target,options){if(historyHosts.has(target))active.add(this);return super.observe(target,options);}disconnect(){active.delete(this);return super.disconnect();}};
+  window.ResizeObserver=class extends NativeResize{observe(target,options){if(historyHosts.has(target)||historyContents.has(target))activeResize.add(this);return super.observe(target,options);}disconnect(){activeResize.delete(this);return super.disconnect();}};
+  window.__edgeObservers=()=>active.size+activeResize.size;
+
+  // Optional SPA scenario: inactive transcripts stay ahead of the active one in
+  // DOM order, and each host owns its history loads and native-action counters.
+  window.__installChatSwitchFixture=()=>{
+    const main=document.querySelector("main"), sidebar=document.querySelector("#sidebar");
+    const originalDocument=document, conversations=[], hosts=[];
+    let current;
+    // A queued scroll on the original, now-detached fixture must not load history.
+    window.__first=0;
+    main.replaceChildren();sidebar.replaceChildren();
+
+    function mountHost(conversation){
+      const element=document.createElement("div"), content=document.createElement("div");
+      const host={element,content,conversation,revision:hosts.length,first:12,pages:0,bottomClicks:0,loading:false};
+      element.tabIndex=0;element.setAttribute("role","region");
+      element.setAttribute("data-app-action-timeline-scroll","");
+      element.setAttribute("data-fixture-history-host",String(host.revision));
+      element.style.cssText="height:250px;overflow:auto;border:1px solid black";
+      content.setAttribute("data-fixture-history-content","");
+      for(let i=12;i<22;i++)content.append(article(i));
+      element.append(content);hosts.push(host);
+      historyHosts.add(element);historyContents.add(content);
+      element.addEventListener("scroll",()=>{
+        if(conversation.section.hidden||!element.isConnected||element.scrollTop>1||host.loading||host.first===0)return;
+        host.loading=true;element.setAttribute("aria-busy","true");
+        setTimeout(()=>{
+          const before=element.scrollHeight, first=Math.max(0,host.first-4);
+          for(let i=host.first-1;i>=first;i--)content.prepend(article(i));
+          host.first=first;host.pages++;
+          history.replaceState(history.state,"",location.href);
+          element.scrollTop+=element.scrollHeight-before;
+          host.loading=false;element.setAttribute("aria-busy","false");
+        },window.__olderDelay);
+      });
+      if(conversation.host)conversation.host.element.replaceWith(element);
+      else conversation.section.prepend(element);
+      conversation.host=host;element.scrollTop=400;
+      return host;
+    }
+
+    function showConversation(index){
+      if(!conversations[index]){
+        const section=document.createElement("section"), button=document.createElement("button");
+        const conversation={section,host:null};
+        section.setAttribute("data-fixture-conversation",String(index));
+        button.setAttribute("aria-label","Scroll to bottom");button.textContent="Down";
+        button.onclick=()=>{
+          const host=conversation.host;host.bottomClicks++;host.first=90;
+          host.content.replaceChildren(...Array.from({length:10},(_,i)=>article(90+i)));
+          host.element.scrollTop=host.element.scrollHeight;
+        };
+        section.append(button);main.append(section);conversations[index]=conversation;
+        mountHost(conversation);
+      }
+      for(const conversation of conversations)if(conversation)conversation.section.hidden=conversation!==conversations[index];
+      current=conversations[index];
+    }
+
+    function navigate(index){
+      history.pushState({fixtureChat:index},"",`/fixture-chat/${index}`);showConversation(index);
+    }
+
+    for(const index of [0,1,2]){
+      const link=document.createElement("a");
+      link.href=`/fixture-chat/${index}`;link.textContent="Fixture conversation";
+      link.setAttribute("data-fixture-chat-link",String(index));link.style.display="block";
+      link.onclick=event=>{
+        event.preventDefault();navigate(index);
+      };
+      sidebar.append(link);
+    }
+    const spacer=document.createElement("div");spacer.setAttribute("data-fixture-sidebar-spacer","");sidebar.append(spacer);
+    history.replaceState({fixtureChat:0},"","/fixture-chat/0");showConversation(0);
+    window.__spaHistory={
+      navigate,
+      replaceActiveHost:()=>mountHost(current).revision,
+      state:()=>({
+        sameDocument:originalDocument===document,activeHost:current.host.revision,
+        sidebarTop:sidebar.scrollTop,observers:window.__edgeObservers(),
+        hosts:hosts.map(host=>({
+          revision:host.revision,connected:host.element.isConnected,
+          visible:host.element.getClientRects().length>0,
+          first:host.first,pages:host.pages,bottomClicks:host.bottomClicks,loading:host.loading,
+          turns:host.content.children.length,
+          firstTurn:host.content.firstElementChild.getAttribute("data-testid"),
+          lastTurn:host.content.lastElementChild.getAttribute("data-testid"),
+          top:host.element.scrollTop,
+          atBottom:host.element.scrollTop+host.element.clientHeight>=host.element.scrollHeight-1
+        }))
+      })
+    };
+  };
+</script></body></html>

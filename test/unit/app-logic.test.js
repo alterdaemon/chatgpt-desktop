@@ -7,6 +7,7 @@ const {
   DEFAULT_INITIAL_URL,
   clampZoomFactor,
   getBrowserUserAgent,
+  getChatGPTActionShortcut,
   getInitialUrl,
   getPermissionDecision,
   isAllowedExternalUrl,
@@ -129,6 +130,23 @@ test("Settings shortcut accepts Control+comma but not the old Control+period", (
     { control: false }, { alt: true }, { meta: true }, { type: "keyUp" }, { isAutoRepeat: true },
     { key: "<", shift: true }, { key: ".", code: "Period" },
   ]) assert.equal(isChatGPTSettingsShortcut({ ...base, ...changes }), false);
+});
+
+test("Alt+Q/Home, Alt+X/Codex and Ctrl+T accept only their exact modifiers", () => {
+  for (const [key, action, modifier, extra] of [["q", "home", "alt", "control"], ["x", "codex", "alt", "control"], ["t", "temporary", "control", "alt"]]) {
+    const base = { type: "keyDown", key, [modifier]: true };
+    assert.equal(getChatGPTActionShortcut(base), action);
+    assert.equal(getChatGPTActionShortcut({ ...base, key: key.toUpperCase() }), action);
+    // Repeats still match so the input handler can consume them without acting.
+    assert.equal(getChatGPTActionShortcut({ ...base, isAutoRepeat: true }), action);
+    for (const changes of [
+      { [modifier]: false }, { shift: true }, { [extra]: true }, { meta: true },
+      { type: "keyUp" }, { isComposing: true }, { key: "," }, { key: "" },
+    ]) assert.equal(getChatGPTActionShortcut({ ...base, ...changes }), null);
+  }
+  for (const modifiers of [{control:true}, {alt:true}]) {
+    assert.equal(getChatGPTActionShortcut({type:"keyDown",key:"b",...modifiers}), null);
+  }
 });
 
 test("allows only supported external URL protocols", () => {

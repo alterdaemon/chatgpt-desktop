@@ -21,8 +21,8 @@ function warmupFailureDetail(stderr) {
   return stderr.split(/\r?\n/).filter(line => warmMessages.has(line)).join(" ");
 }
 
-// Credentials come from the environment in CI and from the private parent .env
-// locally. They are never logged.
+// Credentials come from the environment in CI and from the workspace's private
+// internal/.env locally. They are never logged.
 function loadCredentials() {
   let email = process.env.CHATGPT_TEST_EMAIL;
   let password = process.env.CHATGPT_TEST_PASSWORD;
@@ -31,7 +31,7 @@ function loadCredentials() {
     try {
       const entries = Object.fromEntries(
         fs
-          .readFileSync(path.join(projectRoot, "..", ".env"), "utf8")
+          .readFileSync(path.join(projectRoot, "..", "internal", ".env"), "utf8")
           .split(/\r?\n/)
           .filter((line) => line && !line.startsWith("#"))
           .map((line) => line.split(/=(.*)/s).slice(0, 2))
@@ -141,12 +141,10 @@ function warmLiveProfile(profileRoot, credentials, timeoutMs = 240000) {
 }
 
 async function ensureAuthenticatedProfile(profileRoot) {
+  // A retained session is sufficient; credentials are only needed for sign-in.
+  if (profileIsAuthenticated(profileRoot)) return;
   const credentials = loadCredentials();
-
-  if (!profileIsAuthenticated(profileRoot)) {
-    await warmLiveProfile(profileRoot, credentials);
-  }
-
+  await warmLiveProfile(profileRoot, credentials);
   return credentials;
 }
 

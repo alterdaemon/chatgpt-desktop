@@ -182,6 +182,12 @@ On Flatpak desktops, global shortcut registration depends on desktop portal supp
 
 `Ctrl+,` (comma) opens ChatGPT Settings while the app window is focused, including while typing. The Application menu also provides **ChatGPT Settings**. This action is disabled on sign-in pages and is not a system-wide shortcut.
 
+- `Alt+Q`: activate the rail's actual Home button, not New Chat.
+- `Alt+X`: activate the sidebar's Codex button using its normal website action.
+- `Ctrl+T`: switch temporary chat on or off. From a non-chat view, return home and enable temporary chat. ChatGPT's own confirmations are preserved.
+
+These shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.
+
 When ChatGPT provides a sidebar usage indicator, its remaining percentage replaces the diamond without requiring hover, in the sidebar's own font. The original hover tooltip remains available; no extra requests are made and nothing runs while the page is idle.
 
 The app includes Vimium-style navigation keys when focus is not inside an input, textarea, select, or contenteditable editor.
@@ -189,11 +195,13 @@ The app includes Vimium-style navigation keys when focus is not inside an input,
 - `j` / `k`: scroll down or up by a small step. Keys act on the scrollable area around the focused element, then the one under the mouse pointer, then the main conversation, so hover the sidebar (or focus one of its entries) to scroll the chat list
 - `h` / `l`: scroll left or right by a small step
 - `d` / `u`: scroll down or up by about half a page
-- `gg` / `G`: jump to the top or bottom of the current scrollable view
+- `gg` / `G`: jump to the beginning or end of the current scrollable view. In conversations, `gg` keeps following older history as it loads; `G` uses the site's Scroll to bottom button when available. Commands follow the active chat after in-page switches; layout changes alone do not restart a jump. Hovering embedded content does not redirect these conversation-edge commands; focus a nested scroller to use its own edges. A history jump can be cancelled with Escape, another key, a wheel/touch/pointer action, navigation, or disabling Vimium. It stops after at most 60 seconds; no polling runs while idle.
 - `gi`: focus the main visible input/editor
 - `f`: show link hints for visible clickable elements across the whole window, including the sidebar (chats and navigation), the header, the conversation and the composer controls, and follow the selected target in place
 - `F`: show link hints across the whole window and try to open anchor targets with alternate follow behavior (`window.open`) when available
 - `Esc`: cancel hint mode or leave the active input/editor
+
+Hint labels have one letter for up to 26 targets and two letters for larger sets. Type the complete label to activate it immediately; no extra confirmation key is needed.
 
 These bindings are ignored while you are typing in the ChatGPT prompt or another editable control, so normal text entry is preserved.
 
