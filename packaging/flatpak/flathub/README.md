@@ -39,7 +39,7 @@ Resume only with separate authorization to finalize this track. Remaining work:
 1. Make sure the app version in `package.json` has a matching upstream Git tag and GitHub release archive.
 2. Finalize the actual immutable source archive URL and verified `sha256` in `io.github.specarchitect.specshell.yml` for that tagged release under `specArchitect/specShell`. Review the runtime/SDK/BaseApp branch and install the matching prerequisites; the active release setup helper currently targets 26.08, not this draft's 24.08.
    Re-verify the Electron runtime checksum; if the locked Electron version changes, update its Linux runtime archive URL and official SHA-256 too. The validator checks that version against `package-lock.json`.
-3. Update the release entry and project-license metadata in `io.github.specarchitect.specshell.metainfo.xml` to match the finalized source's actual terms, preserve required notices, and replace the placeholder screenshot URL with the reviewer-facing screenshot you want to ship. The conditional `NOTICE` and `TRADEMARKS.md` copies prepare for current sources; finalization must verify those files are actually present and shipped without changing the historical source's license claims prematurely.
+3. Update the release entry and project-license metadata in `io.github.specarchitect.specshell.metainfo.xml` to match the finalized source's actual terms, preserve required notices, and replace the placeholder screenshot URL with the reviewer-facing screenshot you want to ship. The conditional `NOTICE` and `BRANDING.md` copies prepare for current sources; finalization must verify those files are actually present and shipped without changing the historical source's license claims prematurely.
 4. Validate the Flathub assets:
 
    ```bash

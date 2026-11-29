@@ -11,7 +11,7 @@ function prepareStage(root, stage, suffix) {
   if (!/^renderdiag\.[1-9]\d*$/.test(suffix)) throw new Error("Use a suffix such as renderdiag.3");
   fs.mkdirSync(stage);
   // Explicit inputs only: no profiles, credentials, tests, old outputs or .env.
-  for (const name of ["package.json", "package-lock.json", "main.js", "app-logic.js", "preload.js", "LICENSE", "NOTICE", "TRADEMARKS.md", "page-modules", "build/icons", "packaging/flatpak/release", "packaging/appimage"]) {
+  for (const name of ["package.json", "package-lock.json", "main.js", "app-logic.js", "preload.js", "LICENSE", "NOTICE", "BRANDING.md", "page-modules", "build/icons", "packaging/flatpak/release", "packaging/appimage"]) {
     fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true });
   }
   const pkgPath = path.join(stage, "package.json");

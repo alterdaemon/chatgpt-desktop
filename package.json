@@ -51,8 +51,7 @@
       "package.json",
       "LICENSE",
       "NOTICE",
-      "TRADEMARKS.md",
-      "build/icons/LICENSE",
+      "BRANDING.md",
       "build/icons/icon.png"
     ],
     "linux": {

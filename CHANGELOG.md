@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Linux packages and the executable are now named `specshell`; the application and Flatpak ID is `io.github.specarchitect.specshell`.
 - specShell is a clean installation with its own `specshell` configuration, data and cache directories and its own credential identity. Sign in and configure it independently; other application profiles are not imported or modified.
 - Updated copyright attribution to [alter.daemon (specArchitect)](https://github.com/alterdaemon), with a combined name, logo and artwork notice.
-- Added a [Trademark Policy](TRADEMARKS.md): unmodified official releases and packaging-only adaptations may retain the name and logo; substantially modified versions need independent branding unless written permission is granted. Truthful references remain permitted, and Apache-2.0 source rights are unchanged.
+- Added a [Trademark Policy](https://github.com/specArchitect/specShell/blob/v2.0.0/TRADEMARKS.md): unmodified official releases and packaging-only adaptations may retain the name and logo; substantially modified versions need independent branding unless written permission is granted. Truthful references remain permitted, and Apache-2.0 source rights are unchanged.
 
 ### Security
 

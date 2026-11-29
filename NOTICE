@@ -2,18 +2,14 @@ specShell
 Copyright (c) 2026 alter.daemon (specArchitect)
 https://github.com/alterdaemon
 
-alter.daemon's source contributions from v1.3.1 onward are licensed under
-the Apache License, Version 2.0. See the complete terms:
-https://github.com/specArchitect/specShell/blob/main/LICENSE
+Source contributions by alter.daemon from v1.3.1 onward are licensed
+under the Apache License, Version 2.0.
 
-The specShell name and logo follow the Trademark Policy:
-https://github.com/specArchitect/specShell/blob/main/TRADEMARKS.md
-Original icons and graphics are
-Copyright (c) 2026 alter.daemon (specArchitect) — All rights reserved.
-https://github.com/alterdaemon
-Artwork redistribution terms:
-https://github.com/specArchitect/specShell/blob/main/build/icons/LICENSE
-Third-party dependencies retain their own licenses.
+Legal documents:
+- Source license: https://github.com/specArchitect/specShell/blob/main/LICENSE
+- Branding and artwork: https://github.com/specArchitect/specShell/blob/main/BRANDING.md
+
+Third-party components retain their respective licenses.
 
 Original v1.0.0 wrapper by Stephan Coertzen
 

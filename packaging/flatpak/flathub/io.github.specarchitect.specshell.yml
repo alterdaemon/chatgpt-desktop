@@ -41,7 +41,7 @@ modules:
       - install -Dm644 io.github.specarchitect.specshell.metainfo.xml /app/share/metainfo/io.github.specarchitect.specshell.metainfo.xml
       - install -Dm644 main/LICENSE /app/share/licenses/io.github.specarchitect.specshell/LICENSE
       - if [ -f main/NOTICE ]; then install -Dm644 main/NOTICE /app/share/licenses/io.github.specarchitect.specshell/NOTICE; fi
-      - if [ -f main/TRADEMARKS.md ]; then install -Dm644 main/TRADEMARKS.md /app/share/licenses/io.github.specarchitect.specshell/TRADEMARKS.md; fi
+      - if [ -f main/BRANDING.md ]; then install -Dm644 main/BRANDING.md /app/share/licenses/io.github.specarchitect.specshell/BRANDING.md; fi
       - install -Dm644 main/main.js /app/lib/io.github.specarchitect.specshell/main.js
       - if [ -f main/app-logic.js ]; then install -Dm644 main/app-logic.js /app/lib/io.github.specarchitect.specshell/app-logic.js; fi
       - install -Dm644 main/preload.js /app/lib/io.github.specarchitect.specshell/preload.js
