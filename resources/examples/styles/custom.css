@@ -1,7 +1,7 @@
 /*
- * Example stylesheet for ChatGPT Desktop.
+ * Example stylesheet for specShell.
  *
- * To use it, copy this file to ~/.config/chatgpt-desktop/styles/custom.css.
+ * To use it, copy this file to ~/.config/specshell/styles/custom.css.
  * It targets the signed-in ChatGPT app as of November 2026 (see CHANGELOG.md for what changed).
  *
  * Selectors here use landmarks, roles, `data-*` attributes and the site's own design tokens.

@@ -83,7 +83,7 @@ test.describe("without customization files", () => {
     app = await launchApp(profile, fixture.url);
     page = await app.firstWindow();
     await page.waitForURL(fixture.url);
-    await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+    await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
   });
 
   test.afterAll(async () => {

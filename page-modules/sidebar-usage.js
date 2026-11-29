@@ -1,5 +1,5 @@
 (() => {
-  const namespace = "__chatgptDesktopSidebarUsage";
+  const namespace = "__specShellSidebarUsage";
   if (window[namespace]) {
     window[namespace].refresh();
     return;
@@ -17,7 +17,7 @@
   // resized, and when the window is shown or focused again. The site refreshes its own usage data
   // (periodically, on focus and after each reply), which changes the meter's description and wakes
   // this module; it therefore never needs a timer or a request of its own. Streaming replies change only the conversation and never wake this module.
-  const marker = "data-chatgpt-desktop-usage-percent";
+  const marker = "data-specshell-usage-percent";
   const SIDEBAR = "#app-shell-sidebar, aside";
   const ROW = "[data-sidebar-archive-chatgpt-id], [data-explore-row]";
   const RING = "path[pathLength='100']";
@@ -25,7 +25,7 @@
   let runs = 0;
 
   const layer = document.createElement("div");
-  layer.setAttribute("data-chatgpt-desktop-usage-layer", "");
+  layer.setAttribute("data-specshell-usage-layer", "");
   layer.setAttribute("aria-hidden", "true");
   // Zero-sized: labels are positioned relative to the viewport origin, so there is no viewport-sized layer to composite.
   layer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none!important;z-index:2147483646";
@@ -36,7 +36,7 @@
   // handling and its native tooltip. The style exists only while a percentage is displayed, so the
   // button is never left blank.
   const meterStyle = document.createElement("style");
-  meterStyle.setAttribute("data-chatgpt-desktop-usage-style", "");
+  meterStyle.setAttribute("data-specshell-usage-style", "");
   const meterSelector = ":is(#app-shell-sidebar, aside) :is(button, [role=\"button\"]):has(path[pathLength=\"100\"][stroke=\"currentColor\"])";
   function suppressionStyle(selectors) {
     return `${selectors.map(selector => `${selector} svg`).join(", ")} { visibility: hidden !important; }
@@ -244,8 +244,8 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
       }
       if (!(target instanceof Element) || target.closest(SIDEBAR) || !target.closest("main")) {
         // Link hints are ours, not a change to the site's sidebar or usage state.
-        if (target instanceof Element && target.closest("[data-chatgpt-desktop-hints='true']")) continue;
-        if (nodes.length && nodes.every(node => node instanceof Element && node.getAttribute("data-chatgpt-desktop-hints") === "true")) continue;
+        if (target instanceof Element && target.closest("[data-specshell-hints='true']")) continue;
+        if (nodes.length && nodes.every(node => node instanceof Element && node.getAttribute("data-specshell-hints") === "true")) continue;
         schedule(); return;
       }
       for (const node of nodes) {

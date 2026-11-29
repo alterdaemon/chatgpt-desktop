@@ -21,13 +21,13 @@ const {
 // only and sends no prompt.
 const projectRoot = path.join(__dirname, "..", "..");
 const profileRoot =
-  process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
+  process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
 const exampleCss = path.join(projectRoot, "resources", "examples", "styles", "custom.css");
 
 test.setTimeout(420000);
 
 function runAudit() {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-desktop-audit-"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-audit-"));
   const outPath = path.join(workDir, "audit.json");
 
   return new Promise((resolve, reject) => {

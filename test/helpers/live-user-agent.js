@@ -8,7 +8,7 @@ function readLiveUserAgentMode(configRoot) {
   if (!configRoot) throw new Error("Live identity requires an isolated config root.");
   let source;
   try {
-    source = fs.readFileSync(path.join(configRoot, "chatgpt-desktop", "settings.json"), "utf8");
+    source = fs.readFileSync(path.join(configRoot, "specshell", "settings.json"), "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Live identity could not read app settings.");
   }
@@ -31,15 +31,19 @@ function observeLiveUserAgent(app, configRoot, versions = process.versions) {
   const nativeTokens = native.split(/\s+/);
   const nativeRuntimeIdentity = Boolean(versions.chrome && versions.electron && native !== browser &&
     nativeTokens.includes(`Chrome/${versions.chrome}`) && nativeTokens.includes(`Electron/${versions.electron}`));
+  // Independent of the production normalizer: equal scopes are not proof of a
+  // browser identity if they all retain the same application marker.
+  const applicationMarker = /(?:^|\s)(?:Electron|specshell)\//i;
+  const matchesIdentity = agent => agent === expected && (mode === "native" || !applicationMarker.test(agent));
   let contents;
   let firstRequestObserved = false;
   let firstRequestMatches = false;
   let firstRequestScopesMatch = false;
   let requestsMatch = true;
   const scopes = wc => ({
-    appFallbackMatches: app.userAgentFallback === expected,
-    windowMatches: wc.getUserAgent() === expected,
-    sessionMatches: wc.session.getUserAgent() === expected,
+    appFallbackMatches: matchesIdentity(app.userAgentFallback),
+    windowMatches: matchesIdentity(wc.getUserAgent()),
+    sessionMatches: matchesIdentity(wc.session.getUserAgent()),
   });
 
   app.once("browser-window-created", (_event, window) => {
@@ -50,7 +54,7 @@ function observeLiveUserAgent(app, configRoot, versions = process.versions) {
     // its separate protocol handler or manufacturing an extra request.
     contents.session.webRequest.onBeforeSendHeaders({ urls: ["https://chatgpt.com/*"] }, (details, callback) => {
       const key = Object.keys(details.requestHeaders).find(name => name.toLowerCase() === "user-agent");
-      const matches = key !== undefined && details.requestHeaders[key] === expected;
+      const matches = key !== undefined && matchesIdentity(details.requestHeaders[key]);
       if (!firstRequestObserved) {
         firstRequestObserved = true;
         firstRequestMatches = matches;
@@ -70,7 +74,7 @@ function observeLiveUserAgent(app, configRoot, versions = process.versions) {
           !app.commandLine.hasSwitch("remote-debugging-pipe") && !app.commandLine.hasSwitch("inspect") &&
           !app.commandLine.hasSwitch("inspect-brk") && !wc.debugger.isAttached(),
         ...scopes(wc),
-        navigatorMatches: await wc.executeJavaScript(`navigator.userAgent === ${JSON.stringify(expected)}`, true),
+        navigatorMatches: await wc.executeJavaScript(`navigator.userAgent === ${JSON.stringify(expected)} && (${mode === "native"} || !${applicationMarker}.test(navigator.userAgent))`, true),
         firstRequestObserved,
         firstRequestMatches,
         firstRequestScopesMatch,

@@ -15,14 +15,14 @@ let temporaryRoot;
 
 test.beforeAll(async () => {
   fixture = await startFixtureServer();
-  temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-desktop-e2e-"));
-  const configPath = path.join(temporaryRoot, "config", "chatgpt-desktop");
+  temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-e2e-"));
+  const configPath = path.join(temporaryRoot, "config", "specshell");
   fs.mkdirSync(path.join(configPath, "styles"), { recursive: true });
   fs.mkdirSync(path.join(configPath, "scripts"), { recursive: true });
   fs.writeFileSync(path.join(configPath, "styles", "custom.css"), "#thread { border-top: 7px solid rgb(1, 2, 3) !important; }");
   fs.writeFileSync(
     path.join(configPath, "scripts", "test-script.js"),
-    "window.__chatgptDesktopTestScriptRuns = (window.__chatgptDesktopTestScriptRuns || 0) + 1;"
+    "window.__specShellTestScriptRuns = (window.__specShellTestScriptRuns || 0) + 1;"
   );
   app = await electron.launch({
     executablePath: require("electron"),
@@ -30,7 +30,7 @@ test.beforeAll(async () => {
     env: {
       ...process.env,
       NODE_ENV: "test",
-      CHATGPT_DESKTOP_E2E_URL: fixture.url,
+      SPECSHELL_E2E_URL: fixture.url,
       XDG_CONFIG_HOME: path.join(temporaryRoot, "config"),
       XDG_DATA_HOME: path.join(temporaryRoot, "data"),
       XDG_CACHE_HOME: path.join(temporaryRoot, "cache"),
@@ -38,8 +38,8 @@ test.beforeAll(async () => {
   });
   page = await app.firstWindow();
   await page.waitForURL(fixture.url);
-  await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
-  await page.waitForFunction(() => window.__chatgptDesktopTestScriptRuns === 1);
+  await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
+  await page.waitForFunction(() => window.__specShellTestScriptRuns === 1);
 });
 
 test.afterAll(async () => {
@@ -54,7 +54,7 @@ test("uses the isolated fixture while retaining the production window security m
   expect(await page.evaluate(() => typeof process)).toBe("undefined");
   expect(await page.evaluate(() => typeof require)).toBe("undefined");
   await expect(page.locator("#thread")).toHaveCSS("border-top-width", "7px");
-  expect(await page.evaluate(() => window.__chatgptDesktopTestScriptRuns)).toBe(1);
+  expect(await page.evaluate(() => window.__specShellTestScriptRuns)).toBe(1);
 
   const preferences = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences());
   expect(preferences.contextIsolation).toBe(true);
@@ -70,11 +70,11 @@ test("persists Vimium menu changes and reapplies the page controller", async () 
   }, enabled);
 
   await toggleVimium(false);
-  await expect.poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled())).toBe(false);
-  expect(JSON.parse(fs.readFileSync(path.join(temporaryRoot, "config", "chatgpt-desktop", "settings.json"), "utf8")).vimiumNavigationEnabled).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled())).toBe(false);
+  expect(JSON.parse(fs.readFileSync(path.join(temporaryRoot, "config", "specshell", "settings.json"), "utf8")).vimiumNavigationEnabled).toBe(false);
 
   await toggleVimium(true);
-  await expect.poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled())).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled())).toBe(true);
 });
 
 test("injects Vimium navigation without intercepting prompt typing", async () => {
@@ -115,7 +115,7 @@ test("handles Vimium sequences, hints, and route cleanup", async () => {
   await expect(page.locator("#prompt-textarea")).not.toBeFocused();
 
   await page.keyboard.press("f");
-  const overlay = page.locator("[data-chatgpt-desktop-hints='true']");
+  const overlay = page.locator("[data-specshell-hints='true']");
   await expect(overlay).toBeVisible();
   await page.keyboard.type("a");
   await expect(page.locator("#activation-count")).toHaveText("1");
@@ -125,5 +125,5 @@ test("handles Vimium sequences, hints, and route cleanup", async () => {
   await expect(overlay).toBeVisible();
   await page.evaluate(() => history.pushState({}, "", "/new-route"));
   await expect(overlay).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__chatgptDesktopTestScriptRuns)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__specShellTestScriptRuns)).toBe(2);
 });

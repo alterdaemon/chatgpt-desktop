@@ -3,8 +3,8 @@ set -eu
 
 export TMPDIR="${XDG_RUNTIME_DIR}/app/${FLATPAK_ID}"
 
-APP_ROOT="/app/lib/io.github.alterdaemon.chatgpt-desktop"
-APP_BIN="${APP_ROOT}/chatgpt-desktop"
+APP_ROOT="/app/lib/io.github.specarchitect.specshell"
+APP_BIN="${APP_ROOT}/specshell"
 
 if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
   exec zypak-wrapper "${APP_BIN}" --ozone-platform=wayland "$@"

@@ -3,7 +3,7 @@ set -euo pipefail
 
 FLATHUB_REMOTE_URL="https://flathub.org/repo/flathub.flatpakrepo"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MANIFEST_PATH="${SCRIPT_DIR}/io.github.alterdaemon.chatgpt-desktop.yml"
+MANIFEST_PATH="${SCRIPT_DIR}/io.github.specarchitect.specshell.yml"
 
 # The release manifest is the single source of truth for the runtime branch.
 read_manifest_value() {

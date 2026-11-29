@@ -167,9 +167,10 @@ async function signIn(wc) {
 
 async function warmLogin() {
   const { app, BrowserWindow } = require("electron");
+  app.setName("specShell");
   // Mirror main.js: a bare script otherwise uses Electron's unrelated cookie jar.
   const dataRoot = process.env.XDG_DATA_HOME || path.join(app.getPath("home"), ".local", "share");
-  app.setPath("userData", path.join(dataRoot, "chatgpt-desktop"));
+  app.setPath("userData", path.join(dataRoot, "specshell"));
   await app.whenReady();
 
   if (!email || !password) {

@@ -8,8 +8,8 @@ const projectRoot = path.join(__dirname, "..", "..");
 // Every spec gets its own XDG root so settings written by one test can never
 // leak into another, and so the developer's real profile is never touched.
 function createProfile({ css, scripts = {}, settings } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-desktop-e2e-"));
-  const configPath = path.join(root, "config", "chatgpt-desktop");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-e2e-"));
+  const configPath = path.join(root, "config", "specshell");
   fs.mkdirSync(path.join(configPath, "styles"), { recursive: true });
   fs.mkdirSync(path.join(configPath, "scripts"), { recursive: true });
 
@@ -45,7 +45,7 @@ function launchApp(profile, fixtureUrl, { appRoot = projectRoot, args = [] } = {
     env: {
       ...process.env,
       NODE_ENV: "test",
-      CHATGPT_DESKTOP_E2E_URL: fixtureUrl,
+      SPECSHELL_E2E_URL: fixtureUrl,
       XDG_CONFIG_HOME: path.join(profile.root, "config"),
       XDG_DATA_HOME: path.join(profile.root, "data"),
       XDG_CACHE_HOME: path.join(profile.root, "cache"),

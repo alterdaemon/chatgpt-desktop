@@ -96,7 +96,7 @@ function clampZoomFactor(value) {
 }
 
 function getBrowserUserAgent(userAgent) {
-  return userAgent.replace(/\s(?:Electron|chatgpt-desktop)\/\S+/gi, "");
+  return userAgent.replace(/\s(?:Electron|specshell)\/\S+/gi, "");
 }
 
 function isChatGPTSettingsShortcut(input) {
@@ -176,12 +176,12 @@ function isAllowedExternalUrl(rawUrl) {
 }
 
 function getInitialUrl(environment = process.env) {
-  if (environment.NODE_ENV !== "test" || !environment.CHATGPT_DESKTOP_E2E_URL) {
+  if (environment.NODE_ENV !== "test" || !environment.SPECSHELL_E2E_URL) {
     return DEFAULT_INITIAL_URL;
   }
 
   try {
-    const url = new URL(environment.CHATGPT_DESKTOP_E2E_URL);
+    const url = new URL(environment.SPECSHELL_E2E_URL);
     if (url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port) {
       return url.href;
     }

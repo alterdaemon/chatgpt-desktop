@@ -10,24 +10,24 @@ const { observeLiveUserAgent, readLiveUserAgentMode } = require("../helpers/live
 const configRoot = "/isolated/config";
 const versions = { chrome: "123.4.5.6", electron: "99.8.7" };
 const browser = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/123.4.5.6 Safari/537.36";
-const native = browser + " chatgpt-desktop/1.2.3 Electron/99.8.7";
+const native = browser + " specShell/2.0.0 Electron/99.8.7";
 
 function mockSettings(t, read) {
   return t.mock.method(fs, "readFileSync", (filename, encoding) => {
-    assert.equal(filename, path.join(configRoot, "chatgpt-desktop", "settings.json"));
+    assert.equal(filename, path.join(configRoot, "specshell", "settings.json"));
     assert.equal(encoding, "utf8");
     return read();
   });
 }
 
-function harness(t, mode, runtimeVersions = versions) {
+function harness(t, mode, runtimeVersions = versions, { nativeAgent = native, observer = observeLiveUserAgent } = {}) {
   let source = JSON.stringify({ userAgentMode: mode, unrelated: "private-settings" });
   const reads = mockSettings(t, () => source);
   const app = new EventEmitter();
-  app.userAgentFallback = native;
+  app.userAgentFallback = nativeAgent;
   const switches = new Set();
   app.commandLine = { hasSwitch: name => switches.has(name) };
-  const state = { window: native, session: native, navigator: native, debugger: false };
+  const state = { window: nativeAgent, session: nativeAgent, navigator: nativeAgent, debugger: false };
   let listener;
   const wc = {
     getUserAgent: () => state.window,
@@ -37,7 +37,7 @@ function harness(t, mode, runtimeVersions = versions) {
       webRequest: {
         onBeforeSendHeaders: (filter, callback) => {
           assert.equal(listener, undefined, "Install exactly one header observer.");
-          assert.deepEqual(filter, { urls: ["https://chatgpt.com/*"] });
+          assert.equal(JSON.stringify(filter), JSON.stringify({ urls: ["https://chatgpt.com/*"] }));
           listener = callback;
         },
       },
@@ -48,11 +48,11 @@ function harness(t, mode, runtimeVersions = versions) {
       return vm.runInNewContext(script, { navigator: { userAgent: state.navigator } });
     },
   };
-  const observer = observeLiveUserAgent(app, configRoot, runtimeVersions);
+  const identity = observer(app, configRoot, runtimeVersions);
   assert.equal(listener, undefined);
   app.emit("browser-window-created", {}, { webContents: wc });
   assert.equal(typeof listener, "function", "Install before simulating main.js agent selection and navigation.");
-  const expected = mode === "native" ? native : browser;
+  const expected = mode === "native" ? nativeAgent : browser;
   const select = (agent = expected) => {
     app.userAgentFallback = agent;
     state.window = state.session = state.navigator = agent;
@@ -61,18 +61,18 @@ function harness(t, mode, runtimeVersions = versions) {
   return {
     app, state, switches, reads, wc, select,
     setSource: value => { source = value; },
-    verify: () => observer.verify(wc),
+    verify: () => identity.verify(wc),
     send(headers = { "User-Agent": expected }) {
       const details = { requestHeaders: headers, url: "https://chatgpt.com/private-test-path" };
       let callbacks = 0;
-      listener(details, response => { assert.deepEqual(response, {}); callbacks++; });
+      listener(details, response => { assert.equal(JSON.stringify(response), "{}"); callbacks++; });
       assert.equal(callbacks, 1);
       assert.equal(details.requestHeaders, headers, "Never replace request headers.");
     },
   };
 }
 
-test("reads only the persisted app mode and normalizes legacy, malformed and unknown settings", t => {
+test("reads only the persisted app mode and normalizes absent, malformed and unknown settings", t => {
   let source;
   mockSettings(t, () => {
     if (source === undefined) throw Object.assign(new Error("missing"), { code: "ENOENT" });
@@ -134,6 +134,34 @@ test("native preference cannot silently pass with browser identity in every effe
   }
   assert.equal(report.mode, "native");
 });
+
+for (const marker of ["specshell", "specShell"]) for (const mode of ["browser", "native"]) {
+  test(`${mode} live evidence handles the ${marker} runtime token`, async t => {
+    const flow = harness(t, mode, versions, { nativeAgent: browser + ` ${marker}/2.0.0 Electron/99.8.7` });
+    flow.send();
+    assert.equal((await flow.verify()).verified, true);
+  });
+}
+
+for (const marker of ["specshell", "specShell"]) {
+  test(`independently rejects ${marker} even when a broken normalizer and all scopes agree`, async t => {
+    const observer = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../helpers/live-user-agent.js"), "utf8") + "\nmodule.exports.observeLiveUserAgent;", {
+      module: { exports: {} },
+      require: name => name === "../../app-logic" ? {
+        ...require("../../app-logic"), getBrowserUserAgent: agent => agent.replace(/\sElectron\/\S+/gi, ""),
+      } : require(name),
+    });
+    const leaked = browser + ` ${marker}/2.0.0`;
+    const flow = harness(t, "browser", versions, { nativeAgent: leaked + " Electron/99.8.7", observer });
+    flow.select(leaked);
+    flow.send({ "User-Agent": leaked });
+    const report = await flow.verify();
+    assert.equal(report.nativeRuntimeIdentity, true);
+    assert.equal(report.firstRequestObserved, true);
+    for (const key of ["appFallbackMatches", "windowMatches", "sessionMatches", "navigatorMatches",
+      "firstRequestMatches", "firstRequestScopesMatch", "requestsMatch", "verified"]) assert.equal(report[key], false, key);
+  });
+}
 
 for (const firstHeaders of [{}, { "User-Agent": "wrong-first-agent" }]) {
   test("missing or wrong initial HTTP identity remains a failure after later matching requests", async t => {
@@ -212,7 +240,7 @@ test("user-agent fixture creates a missing scratch parent and removes only its o
   const start = source.indexOf("function instrument(");
   const end = source.indexOf("\nasync function serverFixture(", start);
   assert.ok(start >= 0 && end > start, "The fixture instrumentation must retain a testable source boundary.");
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-user-agent-fixture-"));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-user-agent-fixture-"));
   try {
     const projectRoot = path.join(temporary, "codebase");
     const internal = path.join(temporary, "internal");

@@ -1,0 +1,79 @@
+app-id: io.github.specarchitect.specshell
+branch: stable
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: "24.08"
+command: specshell
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  - --share=network
+  - --env=ELECTRON_OZONE_PLATFORM_HINT=auto
+  - --env=XCURSOR_PATH=/run/host/user-share/icons:/run/host/share/icons
+modules:
+  - name: specshell
+    only-arches:
+      - x86_64
+    build-options:
+      no-debuginfo: true
+    buildsystem: simple
+    build-commands:
+      - |
+        python3 - <<'PY'
+        import json
+        from pathlib import Path
+
+        package_path = Path("main/package.json")
+        package = json.loads(package_path.read_text())
+        package["desktopName"] = "io.github.specarchitect.specshell.desktop"
+        package_path.write_text(json.dumps(package, indent=2) + "\n")
+        PY
+      - install -Dm755 specshell /app/bin/specshell
+      - mkdir -p /app/lib/electron
+      - cp -a electron-runtime/. /app/lib/electron/
+      - install -Dm644 io.github.specarchitect.specshell.desktop /app/share/applications/io.github.specarchitect.specshell.desktop
+      - install -Dm644 io.github.specarchitect.specshell.metainfo.xml /app/share/metainfo/io.github.specarchitect.specshell.metainfo.xml
+      - install -Dm644 main/LICENSE /app/share/licenses/io.github.specarchitect.specshell/LICENSE
+      - if [ -f main/NOTICE ]; then install -Dm644 main/NOTICE /app/share/licenses/io.github.specarchitect.specshell/NOTICE; fi
+      - if [ -f main/TRADEMARKS.md ]; then install -Dm644 main/TRADEMARKS.md /app/share/licenses/io.github.specarchitect.specshell/TRADEMARKS.md; fi
+      - install -Dm644 main/main.js /app/lib/io.github.specarchitect.specshell/main.js
+      - if [ -f main/app-logic.js ]; then install -Dm644 main/app-logic.js /app/lib/io.github.specarchitect.specshell/app-logic.js; fi
+      - install -Dm644 main/preload.js /app/lib/io.github.specarchitect.specshell/preload.js
+      - install -Dm644 main/package.json /app/lib/io.github.specarchitect.specshell/package.json
+      - install -Dm644 main/page-modules/vimium-navigation.js /app/lib/io.github.specarchitect.specshell/page-modules/vimium-navigation.js
+      - if [ -f main/page-modules/sidebar-usage.js ]; then install -Dm644 main/page-modules/sidebar-usage.js /app/lib/io.github.specarchitect.specshell/page-modules/sidebar-usage.js; fi
+      - install -Dm644 main/build/icons/icon.png /app/lib/io.github.specarchitect.specshell/build/icons/icon.png
+      - install -Dm644 main/build/icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.specarchitect.specshell.svg
+      - for size in 16 24 32 48 64 96 128 256 512; do install -Dm644 "main/build/icons/${size}x${size}.png" "/app/share/icons/hicolor/${size}x${size}/apps/io.github.specarchitect.specshell.png"; done
+    sources:
+      # Unfinished legacy source/checksum pair; identity preparation does not finalize 2.0.0.
+      - type: archive
+        url: https://github.com/alterdaemon/chatgpt-desktop/archive/refs/tags/v1.8.0.tar.gz
+        sha256: fb9009bf28c730f851870f7f78ea84303fe89995d03f6479b1aca64dccdc927a
+        dest: main
+        strip-components: 1
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/specArchitect/specShell/releases/latest
+          tag-query: .tag_name
+          version-query: .tag_name | sub("^v"; "")
+          timestamp-query: .published_at
+          url-query: '"https://github.com/specArchitect/specShell/archive/refs/tags/" + $tag + ".tar.gz"'
+      - type: file
+        path: specshell
+      - type: archive
+        archive-type: zip
+        url: https://github.com/electron/electron/releases/download/v45.5.0/electron-v45.5.0-linux-x64.zip
+        sha256: 36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142
+        dest: electron-runtime
+        strip-components: 0
+      - type: file
+        path: io.github.specarchitect.specshell.desktop
+      - type: file
+        path: io.github.specarchitect.specshell.metainfo.xml

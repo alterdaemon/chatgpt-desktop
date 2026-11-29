@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=specShell
+Comment=Unofficial desktop client for ChatGPT
+Exec=specshell
+Icon=io.github.specarchitect.specshell
+Categories=Network;
+StartupNotify=true
+StartupWMClass=io.github.specarchitect.specshell
+Terminal=false
+SingleMainWindow=true

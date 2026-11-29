@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.specarchitect.specshell</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>specShell</name>
+  <summary>Unofficial desktop client for ChatGPT</summary>
+  <developer id="io.github.specarchitect">
+    <name>specArchitect</name>
+  </developer>
+  <launchable type="desktop-id">io.github.specarchitect.specshell.desktop</launchable>
+  <content_rating type="oars-1.1" />
+  <description>
+    <p>specShell wraps the ChatGPT web app in a Linux-friendly Electron shell with saved settings, tray integration when available, keyboard-driven navigation, and user customization hooks.</p>
+    <p>The Flatpak build keeps configuration, data, and cache files inside the sandbox-managed XDG directories while using desktop portals for host integration where available.</p>
+  </description>
+  <url type="homepage">https://github.com/specArchitect/specShell</url>
+  <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
+  <releases>
+    <release version="2.0.0" date="2026-11-29">
+      <description>
+        <p>Renamed to specShell with the specshell executable and io.github.specarchitect.specshell Flatpak ID. This is a clean installation with its own specshell configuration, data and cache directories, independent sign-in and no previous-profile import.</p>
+      </description>
+    </release>
+    <release version="1.11.1" date="2026-11-29">
+      <description>
+        <p>Add optional Performance mode, Off by default, applied after fully quitting and reopening.</p>
+      </description>
+    </release>
+    <release version="1.10.0" date="2026-11-29" />
+    <release version="1.9.0" date="2026-11-29" />
+    <release version="1.8.0" date="2026-11-27" />
+    <release version="1.7.0" date="2026-11-27" />
+    <release version="1.6.0" date="2026-11-27" />
+    <release version="1.5.0" date="2026-03-22" />
+  </releases>
+  <screenshots>
+    <screenshot type="default">
+      <caption>specShell main window</caption>
+      <image>https://raw.githubusercontent.com/specArchitect/specShell/main/.github/assets/flathub-placeholder-screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Network</category>
+    <category>Utility</category>
+  </categories>
+</component>

@@ -12,6 +12,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { checks: [], actions: [], navigation: [], hintReturns: [] };
+app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 result.routeEvents = [];
 let finished = false;
@@ -172,7 +173,7 @@ app.on("browser-window-created", (_event, window) => {
         await press(mode, mode === "F" ? ["shift"] : []);
         const code = await wc.executeJavaScript(`(() => {
           const rect = document.querySelector("#app-shell-sidebar nav button[role='link']").getBoundingClientRect();
-          const marker = [...document.querySelectorAll("[data-chatgpt-desktop-hints] > div")].find(el => el.style.display !== "none" && Math.abs(parseFloat(el.style.left) - (rect.left + 4)) < 3 && Math.abs(parseFloat(el.style.top) - (rect.top + 4)) < 3);
+          const marker = [...document.querySelectorAll("[data-specshell-hints] > div")].find(el => el.style.display !== "none" && Math.abs(parseFloat(el.style.left) - (rect.left + 4)) < 3 && Math.abs(parseFloat(el.style.top) - (rect.top + 4)) < 3);
           return marker?.getAttribute("data-hint-code") || null;
         })()`);
         if (!code) throw new Error("return-hint-unavailable");

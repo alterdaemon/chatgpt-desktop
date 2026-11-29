@@ -6,7 +6,7 @@ unset GH_DEBUG
 
 RUNNER_VERSION=2.338.2
 RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
-RUNNER_LABEL=chatgpt-trusted-linux
+RUNNER_LABEL=specshell-trusted-linux
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 STATE_DIR="$(dirname -- "$ROOT")/internal/release-runner"
 
@@ -36,7 +36,7 @@ owned_rows() {
 
 routing_value() {
   gh variable list --repo "$repository" --json name,value \
-    --jq '.[] | select(.name == "CHATGPT_TRUSTED_RUNNER") | .value'
+    --jq '.[] | select(.name == "SPECSHELL_TRUSTED_RUNNER") | .value'
 }
 
 down() {
@@ -49,7 +49,7 @@ down() {
     echo "Runner resources exist without this environment's staging directory; refusing to assume ownership." >&2
     return 1
   fi
-  [[ -z $routing || $routing == '["chatgpt-trusted-linux"]' ]] || {
+  [[ -z $routing || $routing == '["specshell-trusted-linux"]' ]] || {
     echo "Routing was changed outside this harness; refusing to overwrite it." >&2; return 1;
   }
   policy=$(gh api "repos/$repository/actions/permissions/fork-pr-contributor-approval" --jq .approval_policy) || return 1
@@ -94,7 +94,7 @@ down() {
     [[ -n $id ]] || continue
     gh api -X DELETE "repos/$repository/actions/runners/$id" >/dev/null || return 1
   done <<< "$rows"
-  if [[ -n $routing ]]; then gh variable delete CHATGPT_TRUSTED_RUNNER --repo "$repository" || return 1; fi
+  if [[ -n $routing ]]; then gh variable delete SPECSHELL_TRUSTED_RUNNER --repo "$repository" || return 1; fi
   gh api -X PUT "repos/$repository/actions/permissions/fork-pr-contributor-approval" \
     -f approval_policy=first_time_contributors >/dev/null || return 1
   remote '
@@ -120,7 +120,7 @@ up() {
   [[ $digest == "sha256:$RUNNER_SHA256" ]] || die "GitHub's published runner digest does not match the pin."
   [[ -z $(owned_rows) ]] || die "Owned runners already exist; run down before provisioning again."
   routing=$(routing_value)
-  [[ -z $routing ]] || die "CHATGPT_TRUSTED_RUNNER already exists; refusing to overwrite it."
+  [[ -z $routing ]] || die "SPECSHELL_TRUSTED_RUNNER already exists; refusing to overwrite it."
   policy=$(gh api "repos/$repository/actions/permissions/fork-pr-contributor-approval" --jq .approval_policy)
   [[ $policy == first_time_contributors ]] || die "The approval policy is not the expected normal policy."
   remote '
@@ -172,7 +172,7 @@ SETUP
       "$index" "$prefix${commit:0:12}-$index" "$RUNNER_LABEL"
     unset token
   done
-  gh variable set CHATGPT_TRUSTED_RUNNER --repo "$repository" --body '["chatgpt-trusted-linux"]'
+  gh variable set SPECSHELL_TRUSTED_RUNNER --repo "$repository" --body '["specshell-trusted-linux"]'
   remote '
     set -eu
     state=$1 jobs=$2
@@ -231,7 +231,7 @@ main() {
   [[ $auth == *'(keyring)'* ]] || die 'gh must use the Secret Service keyring.'
   repository=${repository:-$(cd "$ROOT" && gh repo view --json nameWithOwner --jq .nameWithOwner)}
   [[ $repository =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'Invalid repository.'
-  local prefix="chatgpt-release-${repository//\//-}-" approved_ref=
+  local prefix="specshell-release-${repository//\//-}-" approved_ref=
   if [[ $action == down ]]; then down; return; fi
   [[ $commit =~ ^[0-9a-f]{40}$ && $jobs =~ ^([1-9]|1[0-9]|20)$ && -n $ref ]] || die 'up requires a full commit SHA, ref and 1-20 jobs.'
   case $ref in

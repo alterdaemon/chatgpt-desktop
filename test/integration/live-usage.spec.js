@@ -12,11 +12,11 @@ const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 // that way: the percentage must be there with no pointer input, through hover, and after reload.
 test("the real usage meter shows its percentage at idle, during and after hover, and after reload", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
-  const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
+  const profileRoot = process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
   await ensureAuthenticatedProfile(profileRoot);
   const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
   expect(["browser", "native"]).toContain(expectedMode);
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-usage-audit-"));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-usage-audit-"));
   const output = path.join(temporary, "result.json");
   try {
     await new Promise((resolve, reject) => {

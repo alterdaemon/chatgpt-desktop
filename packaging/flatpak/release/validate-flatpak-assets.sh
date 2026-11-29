@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-APP_ID="io.github.alterdaemon.chatgpt-desktop"
+APP_ID="io.github.specarchitect.specshell"
 
 show_runtime_hint() {
   printf 'Missing required Flatpak runtime or SDK for this build.\n' >&2

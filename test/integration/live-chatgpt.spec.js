@@ -7,13 +7,13 @@ const { ensureAuthenticatedProfile, loadCredentials, profileEnv, warmLiveProfile
 const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
 const projectRoot = path.resolve(__dirname, "../..");
-const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
+const profileRoot = process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
 
 test("signs in and sends a real ChatGPT smoke prompt with production security settings", async () => {
   await ensureAuthenticatedProfile(profileRoot);
   const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
   expect(["browser", "native"]).toContain(expectedMode);
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-live-smoke-"));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-live-smoke-"));
   const output = path.join(temporary, "result.json");
   const run = async () => {
     fs.rmSync(output, { force: true });

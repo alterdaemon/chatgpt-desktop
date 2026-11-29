@@ -18,6 +18,7 @@ if (!output || ![ "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" ].every(k
 const USED = 99; // the site then reports 1% remaining
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = { stubbedResponses: 0, usageStubServed: false, usageResponses: 0 };
+app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 let finished = false;
 function finish(code) {
@@ -73,12 +74,12 @@ app.whenReady().then(() => {
 });
 
 async function reloadDocument(wc) {
-  await wc.executeJavaScript("window.__chatgptDesktopUsageReloadDocument = true; true", true);
+  await wc.executeJavaScript("window.__specShellUsageReloadDocument = true; true", true);
   const loaded = new Promise(resolve => wc.once("did-finish-load", resolve));
   wc.reload();
   await loaded;
   const state = {
-    newDocument: await wc.executeJavaScript("window.__chatgptDesktopUsageReloadDocument !== true", true),
+    newDocument: await wc.executeJavaScript("window.__specShellUsageReloadDocument !== true", true),
     loadCompleted: !wc.isLoadingMainFrame(),
   };
   if (!state.newDocument || !state.loadCompleted) throw new Error("reload-document-unavailable");
@@ -89,9 +90,9 @@ function inspect() {
   const meters = [...document.querySelectorAll("button[aria-description]")].filter(element =>
     element.querySelector("svg") && element.querySelector("path[pathLength='100']") && /%/.test(element.getAttribute("aria-description")));
   const meter = meters[0];
-  const labels = [...document.querySelectorAll("[data-chatgpt-desktop-usage-percent]")];
+  const labels = [...document.querySelectorAll("[data-specshell-usage-percent]")];
   const tooltip = [...document.querySelectorAll("[role='tooltip']")].some(element => /\d\s*%|%\s*\d/.test(element.textContent));
-  const adapter = window.__chatgptDesktopSidebarUsage;
+  const adapter = window.__specShellSidebarUsage;
   const state = { meters: meters.length, labels: labels.length, tooltipWithPercent: tooltip, pointerEvents: window.__usagePointerEvents || 0, runs: adapter ? adapter.runs : null };
   if (!meter) return state;
   state.glyphsHidden = [...meter.querySelectorAll("svg")].every(element => getComputedStyle(element).visibility === "hidden");
@@ -100,7 +101,7 @@ function inspect() {
       const style = getComputedStyle(element, pseudo);
       return style.animationName === "none" && style.transitionProperty === "none";
     }));
-  const suppression = document.querySelector("[data-chatgpt-desktop-usage-style]");
+  const suppression = document.querySelector("[data-specshell-usage-style]");
   state.fastSuppression = Boolean(suppression && !suppression.textContent.includes(":has("));
   const rect = meter.getBoundingClientRect();
   state.meterRect = { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) };

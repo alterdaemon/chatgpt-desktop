@@ -32,7 +32,7 @@ function sanitize(row, depth = 0) {
 function install() {
   if (!process.argv.includes("--diagnose-rendering")) return;
   const browserAgentRequested = process.argv.includes("--diagnose-browser-agent");
-  if (browserAgentRequested) app.userAgentFallback = app.userAgentFallback.replace(/\s(?:Electron|chatgpt-desktop)\/\S+/gi, "");
+  if (browserAgentRequested) app.userAgentFallback = app.userAgentFallback.replace(/\s(?:Electron|specshell)\/\S+/gi, "");
   const emit = row => console.log("[render-diagnostic] " + JSON.stringify(sanitize(row)));
   const originKind = raw => {
     try {
@@ -84,7 +84,7 @@ function install() {
       try {
         if (originKind(wc.getURL()) !== "chatgpt.com") return;
         const result = await wc.executeJavaScript(`(() => {
-          const state = window.__chatgptRenderDiagnostics;
+          const state = window.__specShellRenderDiagnostics;
           const metadata = [];
           const seen = new Set();
           for (const element of document.querySelectorAll('[data-conversation-role="assistant"], [data-message-author-role="assistant"], [data-dil-widget-copy-target], [data-dil-source-message-id]')) {
@@ -101,13 +101,13 @@ function install() {
           return { events: state ? state.queue.splice(0, 32) : [], snapshot: {
             route: location.pathname.startsWith('/c/') ? 'conversation' : location.pathname.startsWith('/share/') ? 'share' : location.pathname === '/' ? 'home' : 'other',
             observer: Boolean(state),
-            nativeAgent: navigator.userAgent.includes('Electron/') || navigator.userAgent.toLowerCase().includes('chatgpt-desktop/'),
+            nativeAgent: /(?:Electron|specshell)\\//i.test(navigator.userAgent),
             messages: document.querySelectorAll('[data-conversation-role], [data-message-author-role]').length,
             richComponents: document.querySelectorAll('[data-d-component]').length,
             richRoots: document.querySelectorAll('[data-dil-source-message-id], [data-dil-widget-copy-target]').length,
             richFailures: Array.from(document.querySelectorAll('[data-dil-render-failed], [data-internal-render-dil-v2-failure-stage]'), e => ({ hasStage: e.hasAttribute('data-internal-render-dil-v2-failure-stage') })),
             knownFallbackPlaceholder: document.body?.textContent.includes('Current selection unavailable') || false,
-            injectedUserScripts: Object.keys(window.__chatgptDesktopUserScriptRegistry || {}).length, metadata
+            injectedUserScripts: Object.keys(window.__specShellUserScriptRegistry || {}).length, metadata
           }};
         })()`);
         for (const event of result.events) emit(event);

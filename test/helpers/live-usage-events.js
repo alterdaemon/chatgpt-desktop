@@ -4,7 +4,7 @@ function observeIdleEvents() {
   let events = 0;
   const own = node => {
     const element = node instanceof Element ? node : node?.parentElement;
-    return Boolean(element?.closest("[data-chatgpt-desktop-usage-layer], [data-chatgpt-desktop-usage-percent], [data-chatgpt-desktop-usage-style], [data-chatgpt-desktop-hints='true']"));
+    return Boolean(element?.closest("[data-specshell-usage-layer], [data-specshell-usage-percent], [data-specshell-usage-style], [data-specshell-hints='true']"));
   };
   const count = () => { if (active) events++; };
   const observed = new Set();

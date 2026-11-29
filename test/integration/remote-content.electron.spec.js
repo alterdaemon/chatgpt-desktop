@@ -149,7 +149,7 @@ test.describe("navigation, permissions and customization scope", () => {
 
     const state = await page.evaluate(() => ({
       marker: window.__customMarker,
-      vimium: Boolean(window.__chatgptDesktopVimiumNavigation),
+      vimium: Boolean(window.__specShellVimiumNavigation),
       border: getComputedStyle(document.querySelector("#thread")).borderTopWidth,
     }));
     expect(state.marker).toBeUndefined();

@@ -3,15 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-APP_ID="io.github.alterdaemon.chatgpt-desktop"
+APP_ID="io.github.specarchitect.specshell"
 MANIFEST_PATH="${SCRIPT_DIR}/${APP_ID}.yml"
 BUILD_DIR="${ROOT_DIR}/dist/flatpak-build"
 REPO_DIR="${ROOT_DIR}/dist/flatpak-repo"
 LINUX_UNPACKED_DIR="${ROOT_DIR}/dist/linux-unpacked"
-APP_BINARY_PATH="${LINUX_UNPACKED_DIR}/chatgpt-desktop"
+APP_BINARY_PATH="${LINUX_UNPACKED_DIR}/specshell"
 VERSION="$(node -p "require(process.argv[1]).version" "${ROOT_DIR}/package.json")"
 ARCH="$(flatpak --default-arch)"
-BUNDLE_PATH="${ROOT_DIR}/dist/chatgpt-desktop_${VERSION}_${ARCH}.flatpak"
+BUNDLE_PATH="${ROOT_DIR}/dist/specshell_${VERSION}_${ARCH}.flatpak"
 
 npm run validate:flatpak:release
 

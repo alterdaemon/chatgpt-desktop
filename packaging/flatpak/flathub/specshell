@@ -3,7 +3,7 @@ set -eu
 
 export TMPDIR="${XDG_RUNTIME_DIR}/app/${FLATPAK_ID}"
 
-APP_ROOT="/app/lib/io.github.alterdaemon.chatgpt-desktop"
+APP_ROOT="/app/lib/io.github.specarchitect.specshell"
 ELECTRON_BIN="/app/lib/electron/electron"
 
 if [ ! -x "${ELECTRON_BIN}" ]; then

@@ -28,7 +28,7 @@ const defaults = {
 };
 
 function withTempDirectory(run) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-desktop-scripts-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-scripts-"));
   try {
     return run(directory);
   } finally {
@@ -122,11 +122,13 @@ test("clamps the zoom factor to the supported range", () => {
 test("removes native app markers without changing the browser or platform version", () => {
   for (const chromeVersion of ["156.0.8078.109", "160.0.1234.5"]) {
     const browser = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
-    const native = browser.replace(" Chrome/", " chatgpt-desktop/1.8.0-renderdiag.2 Chrome/") + " Electron/45.5.0";
-    assert.equal(getBrowserUserAgent(native), browser);
-    assert.equal(getBrowserUserAgent(browser), browser);
-    assert.equal(getBrowserUserAgent(getBrowserUserAgent(native)), browser);
-    assert.equal(getBrowserUserAgent(browser + " eLeCtRoN/45.5.0 CHATGPT-DESKTOP/1.8.0"), browser);
+    for (const name of ["specshell", "specShell", "SPECSHELL"]) {
+      const native = browser.replace(" Chrome/", ` ${name}/2.0.0-renderdiag.2 Chrome/`) + " Electron/45.5.0";
+      assert.equal(getBrowserUserAgent(native), browser);
+      assert.equal(getBrowserUserAgent(browser), browser);
+      assert.equal(getBrowserUserAgent(getBrowserUserAgent(native)), browser);
+    }
+    assert.equal(getBrowserUserAgent(browser + " eLeCtRoN/45.5.0 specShell/2.0.0"), browser);
   }
 });
 
@@ -198,25 +200,25 @@ test("normalizes protocol casing when checking external URLs", () => {
 });
 
 test("uses a loopback fixture only in test mode", () => {
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "http://127.0.0.1:3456/fixture" }), "http://127.0.0.1:3456/fixture");
-  assert.equal(getInitialUrl({ NODE_ENV: "production", CHATGPT_DESKTOP_E2E_URL: "http://127.0.0.1:3456/" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "http://localhost:3456/" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "https://chatgpt.com/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "http://127.0.0.1:3456/fixture" }), "http://127.0.0.1:3456/fixture");
+  assert.equal(getInitialUrl({ NODE_ENV: "production", SPECSHELL_E2E_URL: "http://127.0.0.1:3456/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "http://localhost:3456/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "https://chatgpt.com/" }), DEFAULT_INITIAL_URL);
 });
 
 test("requires an explicit loopback port and plain http for the fixture override", () => {
   assert.equal(getInitialUrl({}), DEFAULT_INITIAL_URL);
   assert.equal(getInitialUrl({ NODE_ENV: "test" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "http://127.0.0.1/" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "https://127.0.0.1:3456/" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "http://127.0.0.2:3456/" }), DEFAULT_INITIAL_URL);
-  assert.equal(getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "not a url" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "http://127.0.0.1/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "https://127.0.0.1:3456/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "http://127.0.0.2:3456/" }), DEFAULT_INITIAL_URL);
+  assert.equal(getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "not a url" }), DEFAULT_INITIAL_URL);
 });
 
 test("preserves the fixture path and query when the override is accepted", () => {
   assert.equal(
-    getInitialUrl({ NODE_ENV: "test", CHATGPT_DESKTOP_E2E_URL: "http://127.0.0.1:3456/page?route=a#top" }),
+    getInitialUrl({ NODE_ENV: "test", SPECSHELL_E2E_URL: "http://127.0.0.1:3456/page?route=a#top" }),
     "http://127.0.0.1:3456/page?route=a#top"
   );
 });

@@ -1,12 +1,13 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { loginFailureMessage, probe, rememberSession } = require("../helpers/warm-login-main");
 const { parseSessionCookies } = require("../helpers/live-session");
-const { warmupFailureDetail } = require("../helpers/warm-live-profile");
+const { profileIsAuthenticated, warmupFailureDetail } = require("../helpers/warm-live-profile");
 
 test("names blocked sign-ins and expired sessions without recording page or cookie values", async () => {
   const privateValue = "PRIVATE_VALUE_MUST_NOT_BE_RECORDED";
@@ -61,13 +62,20 @@ test("starts the warm-up under Electron's default-app loader", async () => {
   const requireHelper = createRequire(filename);
   let loadedElectron = false;
   let exitCode;
+  let internalName;
+  let userData;
   const requireStub = (id) => {
     if (id !== "electron") return requireHelper(id);
     loadedElectron = true;
     return { app: {
+      setName: value => { internalName = value; },
       getPath: () => "/unused-home",
-      setPath: () => {},
-      whenReady: () => Promise.resolve(),
+      setPath: (name, value) => { assert.equal(name, "userData"); userData = value; },
+      whenReady: () => {
+        assert.equal(internalName, "specShell");
+        assert.equal(userData, "/unused-home/.local/share/specshell");
+        return Promise.resolve();
+      },
       exit: (code) => { exitCode = code; },
     } };
   };
@@ -119,6 +127,42 @@ test("warm-up failures retain only fixed cause messages, never raw browser diagn
   assert.equal(warmupFailureDetail("warm-login: " + privateValue), "");
   const expired = "warm-login: CHATGPT_TEST_SESSION_COOKIES has expired. Refresh the CI secret from the authenticated live profile.";
   assert.equal(warmupFailureDetail(privateValue + "\n" + expired), expired);
+});
+
+test("authentication checks only the new specshell jar and leaves a former jar untouched", () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-profile-unit-"));
+  const former = path.join(profile, "data", "chatgpt-desktop", "Cookies");
+  const current = path.join(profile, "data", "specshell", "Cookies");
+  const cookieName = Buffer.from("next-auth.session-token");
+  try {
+    fs.mkdirSync(path.dirname(former), { recursive: true });
+    fs.writeFileSync(former, cookieName);
+    assert.equal(profileIsAuthenticated(profile), false);
+    assert.equal(fs.existsSync(path.dirname(current)), false);
+    fs.mkdirSync(path.dirname(current), { recursive: true });
+    fs.writeFileSync(current, cookieName);
+    assert.equal(profileIsAuthenticated(profile), true);
+    assert.deepEqual(fs.readFileSync(former), cookieName);
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+});
+
+test("a cold live warm-up creates only its selected private profile root before spawning", async () => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-private-profile-unit-"));
+  const profile = path.join(temporary, "profile");
+  const filename = path.resolve(__dirname, "../helpers/warm-live-profile.js");
+  const requireHelper = createRequire(filename);
+  const module = { exports: {} };
+  try {
+    vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+      __dirname: path.dirname(filename), module, process: { env: {} },
+      require: name => name === "child_process" ? { spawn: () => {
+        assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
+        throw new Error("Synthetic spawn boundary");
+      } } : requireHelper(name),
+    });
+    await assert.rejects(module.exports.warmLiveProfile(profile, { email: "synthetic", password: "synthetic" }), /Synthetic spawn boundary/);
+    assert.deepEqual(fs.readdirSync(temporary), ["profile"]);
+  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 });
 
 test("authenticated profiles do not need credentials or another warm-up", async () => {

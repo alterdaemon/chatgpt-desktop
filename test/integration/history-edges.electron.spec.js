@@ -10,7 +10,7 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await app?.close();await fixture?.close();profile?.remove();});
 test.beforeEach(async()=>{
   await page.goto(fixture.url);
-  await page.waitForFunction(()=>window.__chatgptDesktopVimiumNavigation?.isEnabled());
+  await page.waitForFunction(()=>window.__specShellVimiumNavigation?.isEnabled());
   await page.locator("#chat").focus();
 });
 const state=()=>page.evaluate(()=>({first:window.__first,pages:window.__pages,top:document.querySelector("#chat").scrollTop,observers:window.__edgeObservers()}));

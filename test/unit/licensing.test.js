@@ -14,7 +14,7 @@ test("source license retains complete Apache terms and the original MIT notice",
   const notice = read("NOTICE");
   const original = notice.slice(notice.indexOf("MIT License\n"));
   assert.equal(sha256(original), "c0fc6edebc9e912c3f0286b01e4cc88de93dea320d5d3fba1be48ee5296414c8");
-  assert.match(notice, /Copyright \(c\) 2026 alter\.daemon/);
+  assert.match(notice, /^Copyright \(c\) 2026 alter\.daemon \(specArchitect\)\nhttps:\/\/github\.com\/alterdaemon$/m);
   assert.match(notice, /source contributions from v1\.3\.1 onward are licensed under\s+the Apache License, Version 2\.0/);
   assert.match(notice, /Original v1\.0\.0 wrapper by Stephan Coertzen/);
 });
@@ -26,26 +26,55 @@ test("README omits removed credits and keeps the requested license section order
   assert.ok(!readme.includes("Stephan Coertzen"));
   assert.ok(!readme.includes(require("../../package.json").author.email));
   assert.ok(!readme.includes("(build/icons/LICENSE)"));
-  const author = "[alter.daemon](https://github.com/alterdaemon)";
+  assert.match(readme, /^\*Developed by specArchitect\*$/m);
+  const author = "[alter.daemon (specArchitect)](https://github.com/alterdaemon)";
+  assert.ok(read("CHANGELOG.md").includes(author));
   const license = `[Apache License 2.0](LICENSE) — Copyright (c) 2026 ${author}`;
-  const icons = `Application icons: Copyright (c) 2026 ${author}. All rights reserved.`;
+  const icons = `The \`specShell\` name and logo follow the [Trademark Policy](TRADEMARKS.md); original icons and graphics are Copyright (c) 2026 ${author} — All rights reserved.`;
   assert.ok(readme.trimEnd().endsWith(`## License\n\n${license}\n\nThird-party components retain their own licenses.\n\n${icons}`));
-  for (const name of ["LICENSE", "NOTICE", "build/icons/LICENSE"]) assert.ok(fs.existsSync(path.join(root, name)));
+  for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md", "build/icons/LICENSE"]) assert.ok(fs.existsSync(path.join(root, name)));
 });
 
-test("project metadata uses Apache without changing metadata or icon rights", () => {
+test("project metadata retains Apache source rights and separate artwork terms", () => {
   const pkg = require("../../package.json");
   const lock = require("../../package-lock.json");
   assert.equal(pkg.license, "Apache-2.0");
   assert.equal(lock.packages[""].license, pkg.license);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[""].version, pkg.version);
-  const metainfo = read("packaging/flatpak/release/io.github.alterdaemon.chatgpt-desktop.metainfo.xml");
+  const metainfo = read("packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml");
   assert.match(metainfo, /<project_license>Apache-2\.0<\/project_license>/);
   assert.match(metainfo, /<metadata_license>MIT<\/metadata_license>/);
   assert.ok(metainfo.includes(`<release version="${pkg.version}"`));
   const icons = read("build/icons/LICENSE");
-  assert.match(icons, /Copyright \(c\) 2026 alter\.daemon\. All rights reserved\./);
+  assert.match(icons, /Copyright \(c\) 2026 alter\.daemon \(specArchitect\) — All rights reserved\.\nhttps:\/\/github\.com\/alterdaemon/);
   assert.match(icons, /not covered by the Apache License 2\.0/);
   assert.match(icons, /redistributed unmodified only as part of this\s+application's packages; any other use requires written permission/);
+});
+
+test("the exact trademark policy is supplied separately from source and artwork licenses", () => {
+  assert.equal(read("TRADEMARKS.md"), `# Trademark Policy
+
+The specShell name and logo are trademarks
+used by specArchitect.
+
+Redistribution of unmodified official releases
+and packaging-only adaptations is permitted
+with the original name and logo.
+
+Substantially modified versions must use
+independent branding unless written permission
+has been granted.
+
+Truthful references to specShell are permitted.
+
+This policy does not restrict rights granted
+under the Apache License 2.0.
+`);
+  const pkg = require("../../package.json");
+  for (const name of ["LICENSE", "NOTICE", "TRADEMARKS.md", "build/icons/LICENSE"]) assert.ok(pkg.build.files.includes(name));
+  assert.match(read("NOTICE"), /The specShell name and logo follow TRADEMARKS\.md; original icons and graphics/);
+  assert.match(read("build/icons/LICENSE"), /The specShell name and logo follow TRADEMARKS\.md/);
+  const flathub = read("packaging/flatpak/flathub/io.github.specarchitect.specshell.yml");
+  for (const name of ["NOTICE", "TRADEMARKS.md"]) assert.ok(flathub.includes(`if [ -f main/${name} ]; then install -Dm644 main/${name}`));
 });

@@ -1,6 +1,12 @@
-# ChatGPT Desktop (Unofficial)
+<img src="build/icons/96x96.png" width="96" height="96" alt="specShell logo">
+
+# specShell
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/test.yml?label=tests&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/test.yml) [![Build](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/release.yml?label=build&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/release.yml) [![Latest release](https://img.shields.io/github/v/release/specArchitect/specShell?color=007ec6&labelColor=2c3e50)](https://github.com/specArchitect/specShell/releases/latest) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6?labelColor=2c3e50)](LICENSE) [![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?labelColor=2c3e50)](#install)
 
 **The lightweight Linux desktop app for ChatGPT.**
+
+*Developed by specArchitect*
 
 ## More than a wrapper
 
@@ -18,7 +24,7 @@ Keep the familiar ChatGPT experience. Add the Linux desktop controls that make i
 
 **Flatpak permissions stay focused:** network, X11/Wayland display and IPC, graphics, audio, and notifications. Settings, scripts, and session data stay in the app's sandbox-managed directories.
 
-**Try it:** [Download the latest Linux release](https://github.com/alterdaemon/chatgpt-desktop/releases/latest) · [Install the Flatpak bundle](#install-the-flatpak-release-artifact).
+**Try it:** [Download the latest Linux release](https://github.com/specArchitect/specShell/releases/latest) · [Install the Flatpak bundle](#install-the-flatpak-release-artifact).
 
 > [!NOTE]
 > **Why this project is still alive.**
@@ -59,7 +65,7 @@ To build either Flatpak track locally, or install the official release bundle, m
 
 ```bash
 sudo apt update
-sudo apt install -y flatpak flatpak-builder desktop-file-utils appstream
+sudo apt install -y flatpak flatpak-builder desktop-file-utils appstream python3
 flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.electronjs.Electron2.BaseApp//26.08
 ```
@@ -87,15 +93,19 @@ Official tagged releases also attach a `.flatpak` bundle alongside the `.AppImag
 This release bundle flow is separate from the Flathub packaging track in `packaging/flatpak/flathub/`, which builds from a pinned source archive for review and submission work.
 
 ```bash
-flatpak install --user ./dist/chatgpt-desktop_<version>_<arch>.flatpak
-flatpak run io.github.alterdaemon.chatgpt-desktop
+flatpak install --user ./dist/specshell_<version>_<arch>.flatpak
+flatpak run io.github.specarchitect.specshell
 ```
+
+## First launch
+
+specShell 2.0 is a separate, clean installation. Sign in and configure it independently; it does not import another application's settings, customizations or profile. Existing applications and their data are left untouched.
 
 ## Custom CSS
 
 To override the bundled styling, create a file named `custom.css` here:
 
-`~/.config/chatgpt-desktop/styles/custom.css`
+`~/.config/specshell/styles/custom.css`
 
 The app looks specifically for the filename `custom.css`.
 
@@ -105,13 +115,13 @@ An example stylesheet is available at `resources/examples/styles/custom.css`. It
 
 To run custom JavaScript in the ChatGPT window, place `.js` files here:
 
-`~/.config/chatgpt-desktop/scripts/`
+`~/.config/specshell/scripts/`
 
 All `.js` files in that directory are executed in alphabetical order.
 
 Scripts run after page load and again on in-page navigation, so they should be safe to execute more than once.
 
-This is an advanced power-user feature intended for altering app behavior. Any `.js` file in `~/.config/chatgpt-desktop/scripts/` runs inside the ChatGPT page and can break typing, sending, navigation, copy/paste, or other UI behavior. Only run scripts you understand and trust.
+This is an advanced power-user feature intended for altering app behavior. Any `.js` file in `~/.config/specshell/scripts/` runs inside the ChatGPT page and can break typing, sending, navigation, copy/paste, or other UI behavior. Only run scripts you understand and trust.
 
 Script references are listed in `resources/examples/README.md`.
 
@@ -119,17 +129,17 @@ Script references are listed in `resources/examples/README.md`.
 
 Persistent Electron profile data is stored under:
 
-`~/.local/share/chatgpt-desktop/`
+`~/.local/share/specshell/`
 
 Crash dump data is stored under:
 
-`~/.cache/chatgpt-desktop/crashpad`
+`~/.cache/specshell/crashpad`
 
 Application settings are stored under:
 
-`~/.config/chatgpt-desktop/settings.json`
+`~/.config/specshell/settings.json`
 
-Inside the Flatpak sandbox, these same app-owned locations resolve under `~/.var/app/io.github.alterdaemon.chatgpt-desktop/` through the sandbox-managed XDG config, data, and cache directories.
+These paths respect `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` when set. Inside the Flatpak sandbox, they are `~/.var/app/io.github.specarchitect.specshell/config/specshell/`, `data/specshell/` and `cache/specshell/` respectively. The application's internal name and credential identity are also specShell, with no previous-profile fallback.
 
 Current settings include:
 
@@ -161,7 +171,7 @@ Spellcheck is disabled by default and its state is saved across restarts.
 
 The app supports a configurable global shortcut stored in:
 
-`~/.config/chatgpt-desktop/settings.json`
+`~/.config/specshell/settings.json`
 
 Default value:
 
@@ -208,13 +218,13 @@ Hint labels have one letter for up to 26 targets and two letters for larger sets
 
 These bindings are ignored while you are typing in the ChatGPT prompt or another editable control, so normal text entry is preserved.
 
-You can disable or re-enable this feature from the application menu, the tray menu, or by editing `vimiumNavigationEnabled` in `~/.config/chatgpt-desktop/settings.json`.
+You can disable or re-enable this feature from the application menu, the tray menu, or by editing `vimiumNavigationEnabled` in `~/.config/specshell/settings.json`.
 
 ## Navigation And Permissions
 
 The app window only navigates to HTTPS pages on `chatgpt.com`, `auth.openai.com`, and the Google, Microsoft and Apple sign-in hosts. Every other link, redirect or new-window request opens in your default browser instead.
 
-If your account signs in through another provider, such as a company single sign-on service, add its host name to `~/.config/chatgpt-desktop/settings.json`:
+If your account signs in through another provider, such as a company single sign-on service, add its host name to `~/.config/specshell/settings.json`:
 
 ```json
 {
@@ -305,6 +315,10 @@ Project Flatpak tracks:
 
 ## Build the Flathub Flatpak track
 
+This track remains **paused and unfinished**. Its identity assets are prepared for specShell, but its historical source/checksum, runtime and release metadata are not finalized for 2.0.0. Do not submit it or treat the draft as an installable current release. Full validation, source-pin/runtime finalization, builds and launch checks remain separate work.
+
+After that finalization, its maintained commands are:
+
 ```bash
 npm run validate:flatpak:flathub
 npm run build:flatpak:flathub
@@ -314,7 +328,7 @@ This track:
 
 - reads Flathub packaging assets from `packaging/flatpak/flathub/`
 - downloads the checksum-pinned GitHub release source archive instead of using `dist/linux-unpacked/`
-- stages the app's source files under `/app/lib/io.github.alterdaemon.chatgpt-desktop/` and runs them with a checksum-pinned official Electron runtime matching `package-lock.json`
+- stages the app's source files under `/app/lib/io.github.specarchitect.specshell/` and runs them with a checksum-pinned official Electron runtime matching `package-lock.json` when finalized
 - writes temporary builder state to `dist/flathub-flatpak-build/`
 - writes the Flatpak repo to `dist/flathub-flatpak-repo/`
 - exports a local test bundle to `dist/flathub/`
@@ -339,7 +353,7 @@ The workflow runs tests, builds packages and publishes the release as three sepa
 
 ```bash
 git add .
-git commit -m "release: publish chatgpt-desktop vX.Y.Z"
+git commit -m "chore: release specShell vX.Y.Z"
 git tag vX.Y.Z
 git push origin main
 git push origin vX.Y.Z
@@ -363,8 +377,8 @@ The app only opens the official ChatGPT website (`https://chatgpt.com`) in a des
 
 ## License
 
-[Apache License 2.0](LICENSE) — Copyright (c) 2026 [alter.daemon](https://github.com/alterdaemon)
+[Apache License 2.0](LICENSE) — Copyright (c) 2026 [alter.daemon (specArchitect)](https://github.com/alterdaemon)
 
 Third-party components retain their own licenses.
 
-Application icons: Copyright (c) 2026 [alter.daemon](https://github.com/alterdaemon). All rights reserved.
+The `specShell` name and logo follow the [Trademark Policy](TRADEMARKS.md); original icons and graphics are Copyright (c) 2026 [alter.daemon (specArchitect)](https://github.com/alterdaemon) — All rights reserved.

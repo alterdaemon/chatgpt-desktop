@@ -1,10 +1,10 @@
 # Examples
 
-This directory contains example customization files for ChatGPT Desktop.
+This directory contains example customization files for specShell.
 
 Copy the stylesheet into your user config directory if you want a starting point:
 
-- `resources/examples/styles/custom.css` -> `~/.config/chatgpt-desktop/styles/custom.css`
+- `resources/examples/styles/custom.css` -> `~/.config/specshell/styles/custom.css`
 
 `custom.css` is a compact terminal-style theme with a performance-oriented bias. It switches the UI to monospace typography, removes rounded corners and blur-heavy styling, narrows the main chat column, tightens message spacing, simplifies the input area, hides the disclaimer row, reduces animation/streaming effects, and keeps external source links at their natural width.
 
@@ -21,7 +21,7 @@ Notes:
 
 Warning:
 
-- Any `.js` file placed in `~/.config/chatgpt-desktop/scripts/` runs as code inside the ChatGPT page.
+- Any `.js` file placed in `~/.config/specshell/scripts/` runs as code inside the ChatGPT page.
 - A bad or outdated script can break typing, sending, navigation, copy/paste, scrolling, or other page behavior.
 - Only run scripts you understand and trust, and expect to review or remove them when ChatGPT changes its UI.
 - If something suddenly behaves strangely, disable your custom scripts first before assuming the app itself is broken.

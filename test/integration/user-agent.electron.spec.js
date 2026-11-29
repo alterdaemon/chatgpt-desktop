@@ -15,12 +15,13 @@ function instrument({ unavailable = false } = {}) {
     const electron = require("electron");
     const Module = require("module");
     const { EventEmitter } = require("events");
+    electron.app.setName("specShell");
     global.__performance = { native: electron.app.userAgentFallback, dialogs: [], response: 0, shows: [], views: [], shortcutAttempts: 0 };
     const instrumentedElectron = Object.create(electron);
     Object.defineProperty(instrumentedElectron, "Tray", { value: class extends EventEmitter {
       constructor() { super(); if (${unavailable}) throw new Error("Fixture tray unavailable"); }
       setContextMenu(menu) { global.__performance.trayMenu = menu; }
-      setToolTip() {} setTitle() {}
+      setToolTip(value) { global.__performance.tooltip = value; } setTitle() {}
     } });
     const load = Module._load;
     Module._load = function(name, parent, isMain) {
@@ -53,7 +54,7 @@ async function serverFixture({ startup } = {}) {
   const fallback = { content: "Fixture fallback with useful information", metadata: {} };
   const server = http.createServer((request, response) => {
     const agent = request.headers["user-agent"];
-    const native = /(?:Electron|chatgpt-desktop)\//i.test(agent || "");
+    const native = /(?:Electron|specshell)\//i.test(agent || "");
     requests.push({ path: request.url, agent });
     if (request.url === "/" && native && startup) {
       if (startup === "failed") request.socket.destroy();
@@ -105,7 +106,7 @@ async function assertIdentity(app, page, fixture, mode) {
       fallback: app.userAgentFallback, window: wc.getUserAgent(), session: wc.session.getUserAgent(),
       security: [prefs.contextIsolation, prefs.nodeIntegration, prefs.sandbox, prefs.webSecurity] };
   });
-  const expected = mode === "native" ? runtime.native : runtime.native.replace(/\s(?:Electron|chatgpt-desktop)\/\S+/gi, "");
+  const expected = mode === "native" ? runtime.native : runtime.native.replace(/\s(?:Electron|specshell)\/\S+/gi, "");
   expect(runtime.native).toContain(`Electron/${runtime.electron}`);
   expect(expected).toContain(`Chrome/${runtime.chrome}`);
   expect(runtime.fallback).toBe(expected);
@@ -134,6 +135,7 @@ async function assertMenus(app, mode, { tray = true } = {}) {
     { label: "Off (default output)", type: "radio", checked: mode === "browser", enabled: true },
     { label: "On (simpler output)", type: "radio", checked: mode === "native", enabled: true },
   ] });
+  if (tray) expect(await app.evaluate(() => global.__performance.tooltip)).toBe("specShell");
 }
 
 function choose(app, mode, { tray = false, response = 0 } = {}) {

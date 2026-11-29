@@ -12,7 +12,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await app?.close(); await fixture?.close(); profile?.remove(); });
 test.beforeEach(async () => {
   await page.goto(fixture.url);
-  await page.waitForFunction(() => window.__chatgptDesktopVimiumNavigation?.isEnabled());
+  await page.waitForFunction(() => window.__specShellVimiumNavigation?.isEnabled());
   await page.locator("#chat").focus();
   await page.evaluate(() => {
     const chat = document.querySelector("#chat");

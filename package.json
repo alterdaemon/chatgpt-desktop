@@ -1,13 +1,15 @@
 {
-  "name": "chatgpt-desktop",
-  "version": "1.11.1",
-  "description": "Minimal Electron wrapper for ChatGPT with optional customization, optimized for Linux",
-  "homepage": "https://chatgpt.com",
+  "name": "specshell",
+  "productName": "specShell",
+  "version": "2.0.0",
+  "description": "Unofficial desktop client for ChatGPT",
+  "homepage": "https://github.com/specArchitect/specShell",
   "main": "main.js",
-  "desktopName": "io.github.alterdaemon.chatgpt-desktop.desktop",
+  "desktopName": "io.github.specarchitect.specshell.desktop",
   "author": {
     "name": "alter.daemon",
-    "email": "4732829+alterdaemon@users.noreply.github.com"
+    "email": "4732829+alterdaemon@users.noreply.github.com",
+    "url": "https://github.com/alterdaemon"
   },
   "license": "Apache-2.0",
   "private": true,
@@ -37,8 +39,8 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "io.github.alterdaemon.chatgpt-desktop",
-    "productName": "ChatGPT Desktop (Unofficial)",
+    "appId": "io.github.specarchitect.specshell",
+    "productName": "specShell",
     "npmRebuild": false,
     "files": [
       "main.js",
@@ -49,6 +51,7 @@
       "package.json",
       "LICENSE",
       "NOTICE",
+      "TRADEMARKS.md",
       "build/icons/LICENSE",
       "build/icons/icon.png"
     ],
@@ -59,9 +62,19 @@
       ],
       "artifactName": "${name}_${version}_${arch}.${ext}",
       "icon": "build/icons",
-      "executableName": "chatgpt-desktop",
+      "executableName": "specshell",
+      "syncDesktopName": true,
+      "extraFiles": [
+        {
+          "from": "packaging/appimage/AppRun",
+          "to": "AppRun"
+        }
+      ],
       "maintainer": "alter.daemon <4732829+alterdaemon@users.noreply.github.com>",
       "category": "Utility"
+    },
+    "appImage": {
+      "executableArgs": []
     },
     "electronFuses": {
       "runAsNode": false,

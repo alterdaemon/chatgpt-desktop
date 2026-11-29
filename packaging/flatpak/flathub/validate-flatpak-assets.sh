@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-APP_ID="io.github.alterdaemon.chatgpt-desktop"
+APP_ID="io.github.specarchitect.specshell"
 MANIFEST_PATH="${SCRIPT_DIR}/${APP_ID}.yml"
 
 show_runtime_hint() {
@@ -42,7 +42,7 @@ metainfo_root = ET.fromstring(Path(sys.argv[3]).read_text())
 lock = json.loads(Path(sys.argv[4]).read_text())
 
 version = package["version"]
-expected_url = f"https://github.com/alterdaemon/chatgpt-desktop/archive/refs/tags/v{version}.tar.gz"
+expected_url = f"https://github.com/specArchitect/specShell/archive/refs/tags/v{version}.tar.gz"
 
 modules = manifest.get("modules") or []
 if not modules:

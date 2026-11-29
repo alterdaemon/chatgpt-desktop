@@ -5,7 +5,7 @@ const { observeIdleEvents } = require("../helpers/live-usage-events");
 
 // The real usage meter keeps its value in a persistent aria-description. Its tooltip text exists
 // only while hovered, so none of these tests may depend on a hover to see a percentage.
-const marker = "[data-chatgpt-desktop-usage-percent]";
+const marker = "[data-specshell-usage-percent]";
 
 async function open(search, run) {
   const fixture = await startFixtureServer("sidebar-usage-meter-fixture.html");
@@ -115,7 +115,7 @@ test("suppression follows escaped native identities, remounts and ring attribute
     await expect(page.locator(marker)).toHaveCount(1);
     await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
     const nativeMarkup = await meter.evaluate(el => el.outerHTML);
-    await page.evaluate(() => window.__chatgptDesktopSidebarUsage.refresh());
+    await page.evaluate(() => window.__specShellSidebarUsage.refresh());
     expect(await meter.evaluate(el => el.outerHTML)).toBe(nativeMarkup);
 
     await meter.locator("#arc").evaluate(el => el.setAttribute("stroke", "red"));
@@ -159,7 +159,7 @@ test("unnamed role-button ring meters retain structural suppression at arbitrary
     await expect(page.locator(marker)).toHaveText("12%");
     await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
     await expect(meter.locator("#arc")).toHaveCSS("animation-name", "none");
-    const style = page.locator("[data-chatgpt-desktop-usage-style]");
+    const style = page.locator("[data-specshell-usage-style]");
     await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
     expect(await style.textContent()).not.toContain(":has(");
     await meter.evaluate(el => {
@@ -180,7 +180,7 @@ test("same-label decoys trigger a safe fallback without hiding their SVGs", asyn
       el.style.cssText = "width:36px;height:36px";
       el.removeAttribute("id");
     });
-    const style = page.locator("[data-chatgpt-desktop-usage-style]");
+    const style = page.locator("[data-specshell-usage-style]");
     await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
     await page.locator("aside").evaluate(el => {
       const decoy = document.createElement("button");
@@ -221,10 +221,10 @@ test("suppression follows a div sidebar and an unnamed sidebar added inside main
     });
     await expect(page.locator(marker)).toHaveCount(2);
     await expect(page.locator("main aside svg").first()).toHaveCSS("visibility", "hidden");
-    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
+    await expect.poll(() => page.locator("[data-specshell-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
     await page.locator("main aside").evaluate(el => el.remove());
     await expect(page.locator(marker)).toHaveCount(1);
-    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
+    await expect.poll(() => page.locator("[data-specshell-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
   });
 });
 
@@ -239,7 +239,7 @@ for (const search of ["?plain", "?ring"]) {
       });
       const meter = page.getByTestId("unnamed-meter");
       const nativeMarkup = await meter.evaluate(el => el.outerHTML);
-      const style = page.locator("[data-chatgpt-desktop-usage-style]");
+      const style = page.locator("[data-specshell-usage-style]");
       await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
       expect(await style.textContent()).not.toContain(":has(");
       await expect(meter.locator("#diamond")).toHaveCSS("visibility", "hidden");
@@ -273,7 +273,7 @@ test("positional suppression follows unnamed sidebar ancestors inside main witho
       main.append(wrapper);
     });
     const meter = page.getByTestId("nested-meter");
-    const style = page.locator("[data-chatgpt-desktop-usage-style]");
+    const style = page.locator("[data-specshell-usage-style]");
     await expect(page.locator(marker)).toHaveCount(2);
     await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
     const before = await style.textContent();
@@ -291,10 +291,10 @@ test("positional suppression follows unnamed sidebar ancestors inside main witho
     await expect(page.locator("#ancestor-decoy svg")).toHaveCSS("visibility", "visible");
     expect(await meter.boundingBox()).toEqual(bounds);
     expect(await meter.evaluate(el => el.outerHTML)).toBe(nativeMarkup);
-    const runs = await page.evaluate(() => window.__chatgptDesktopSidebarUsage.runs);
+    const runs = await page.evaluate(() => window.__specShellSidebarUsage.runs);
     await page.locator("main #thread").evaluate(el => { for (let i = 0; i < 50; i++) el.append(document.createElement("span")); });
     await page.waitForTimeout(150);
-    expect(await page.evaluate(() => window.__chatgptDesktopSidebarUsage.runs)).toBe(runs);
+    expect(await page.evaluate(() => window.__specShellSidebarUsage.runs)).toBe(runs);
   });
 });
 
@@ -320,34 +320,34 @@ test("streaming with hints leaves unchanged marker text and sidebar refreshes al
     await expect(page.locator(marker)).toHaveText("1%");
     await page.locator("#thread").evaluate(el => { el.style.cssText = "height:20px;overflow:hidden"; });
     await page.keyboard.press("f");
-    await expect(page.locator("[data-chatgpt-desktop-hints]")).toBeVisible();
+    await expect(page.locator("[data-specshell-hints]")).toBeVisible();
     const sample = await page.evaluate(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const overlay = document.querySelector("[data-chatgpt-desktop-hints]");
+      const overlay = document.querySelector("[data-specshell-hints]");
       const markers = [...overlay.querySelectorAll("[data-hint-code]")];
       const textNodes = markers.map(el => el.firstChild);
       let writes = 0;
       const observer = new MutationObserver(records => { writes += records.length; });
       observer.observe(overlay, { childList: true, subtree: true });
-      const runs = window.__chatgptDesktopSidebarUsage.runs;
+      const runs = window.__specShellSidebarUsage.runs;
       for (let i = 0; i < 30; i++) {
         document.querySelector("#thread").textContent = `stream ${i}`;
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       observer.disconnect();
-      return { count: markers.length, writes, sameTextNodes: markers.every((el, i) => el.firstChild === textNodes[i]), runs: window.__chatgptDesktopSidebarUsage.runs - runs };
+      return { count: markers.length, writes, sameTextNodes: markers.every((el, i) => el.firstChild === textNodes[i]), runs: window.__specShellSidebarUsage.runs - runs };
     });
     expect(sample.count).toBeGreaterThan(0);
     expect(sample).toMatchObject({ writes: 0, sameTextNodes: true, runs: 0 });
     const entries = await page.evaluate(async () => {
-      const runs = window.__chatgptDesktopSidebarUsage.runs;
+      const runs = window.__specShellSidebarUsage.runs;
       for (let i = 0; i < 30; i++) {
         for (const key of ["Escape", "f"]) window.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true}));
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return { runs: window.__chatgptDesktopSidebarUsage.runs - runs, markers: document.querySelectorAll("[data-hint-code]").length };
+      return { runs: window.__specShellSidebarUsage.runs - runs, markers: document.querySelectorAll("[data-hint-code]").length };
     });
     expect(entries.runs).toBe(0);
     expect(entries.markers).toBeGreaterThan(0);
@@ -372,7 +372,7 @@ for (const [value, big] of [["1", false], ["12", false], ["100", false], ["1", t
       const label = page.locator(marker);
       await expect(label).toHaveText(`${value}%`);
       const measured = await page.evaluate(() => {
-        const text = document.querySelector("[data-chatgpt-desktop-usage-percent]");
+        const text = document.querySelector("[data-specshell-usage-percent]");
         const aside = getComputedStyle(document.querySelector("aside"));
         const meter = document.querySelector("#meter").getBoundingClientRect();
         const content = document.createRange(); content.selectNodeContents(text);
@@ -413,7 +413,7 @@ test("it never polls: no timer, and no work for streaming, scrolling or an idle 
   await open("?plain", async page => {
     await expect(page.locator(marker)).toHaveText("1%");
     await page.waitForTimeout(400);
-    const runs = () => page.evaluate(() => window.__chatgptDesktopSidebarUsage.runs);
+    const runs = () => page.evaluate(() => window.__specShellSidebarUsage.runs);
     const base = await runs();
     expect(await page.evaluate(() => window.intervals), "the adapter must not create an interval").toBe(0);
 
@@ -459,7 +459,7 @@ test("the live idle budget counts site changes but catches unexplained adapter p
     const begin = async () => {
       await page.evaluate(`window.__idleBudget = (${observeIdleEvents})(); void 0`);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      return page.evaluate(() => { window.__idleBudget.begin(); return window.__chatgptDesktopSidebarUsage.runs; });
+      return page.evaluate(() => { window.__idleBudget.begin(); return window.__specShellSidebarUsage.runs; });
     };
     let base = await begin();
     await page.evaluate(() => {
@@ -467,7 +467,7 @@ test("the live idle budget counts site changes but catches unexplained adapter p
       document.querySelector("#scroller").scrollTop = 100;
     });
     await page.waitForTimeout(150);
-    let sample = await page.evaluate(base => ({ delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
+    let sample = await page.evaluate(base => ({ delta: window.__specShellSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
     expect(sample).toEqual({ delta: 0, events: 0 });
 
     base = await begin();
@@ -476,7 +476,7 @@ test("the live idle budget counts site changes but catches unexplained adapter p
       window.dispatchEvent(new Event("focus"));
     });
     await page.waitForTimeout(150);
-    sample = await page.evaluate(base => ({ delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
+    sample = await page.evaluate(base => ({ delta: window.__specShellSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
     expect(sample.delta).toBeGreaterThan(0);
     expect(sample.delta).toBeLessThanOrEqual(sample.events);
 
@@ -484,7 +484,7 @@ test("the live idle budget counts site changes but catches unexplained adapter p
       base = await begin();
       await page.locator("#meter").evaluate((el, [name, value]) => el.setAttribute(name, value), [name, value]);
       await page.waitForTimeout(150);
-      sample = await page.evaluate(base => ({ delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
+      sample = await page.evaluate(base => ({ delta: window.__specShellSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
       expect(sample.delta).toBeGreaterThan(0);
       expect(sample.delta).toBeLessThanOrEqual(sample.events);
     }
@@ -495,16 +495,16 @@ test("the live idle budget counts site changes but catches unexplained adapter p
     // A remounted meter can resize after its surrounding sidebar has settled.
     await page.locator("#meter").evaluate(el => { el.style.width = "42px"; });
     await page.waitForTimeout(150);
-    sample = await page.evaluate(base => ({ delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
+    sample = await page.evaluate(base => ({ delta: window.__specShellSidebarUsage.runs - base, events: window.__idleBudget.end() }), base);
     expect(sample.delta).toBeGreaterThan(0);
     expect(sample.delta).toBeLessThanOrEqual(sample.events);
 
     base = await begin();
-    await page.evaluate(() => { window.__deliberatePoll = setInterval(() => window.__chatgptDesktopSidebarUsage.refresh(), 25); });
+    await page.evaluate(() => { window.__deliberatePoll = setInterval(() => window.__specShellSidebarUsage.refresh(), 25); });
     await page.waitForTimeout(250);
     sample = await page.evaluate(base => {
       clearInterval(window.__deliberatePoll);
-      return { delta: window.__chatgptDesktopSidebarUsage.runs - base, events: window.__idleBudget.end() };
+      return { delta: window.__specShellSidebarUsage.runs - base, events: window.__idleBudget.end() };
     }, base);
     expect(sample.delta).toBeGreaterThan(sample.events);
   });
@@ -534,11 +534,11 @@ test("the site's animated diamond and ring are stopped and hidden, not just cove
     await page.locator("#outside").hover();
 
     // Teardown only: with the adapter destroyed, nothing stays hidden or stopped.
-    await page.evaluate(() => window.__chatgptDesktopSidebarUsage.destroy());
+    await page.evaluate(() => window.__specShellSidebarUsage.destroy());
     await expect(page.locator(marker)).toHaveCount(0);
     await expect(page.locator("#diamond")).toHaveCSS("visibility", "visible");
     await expect(page.locator("#arc")).toHaveCSS("animation-name", "pulse");
-    await expect(page.locator("[data-chatgpt-desktop-usage-style]")).toHaveCount(0);
+    await expect(page.locator("[data-specshell-usage-style]")).toHaveCount(0);
   });
 });
 

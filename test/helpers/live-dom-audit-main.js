@@ -28,6 +28,7 @@ const outPath = process.env.AUDIT_OUT;
 const cssPath = process.env.AUDIT_CSS;
 const themes = (process.env.AUDIT_THEMES || "light").split(",").map((t) => t.trim()).filter(Boolean);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 
 // ---- runs inside the page ---------------------------------------------------------------------
@@ -145,7 +146,7 @@ function auditPage(anchors, withCss) {
     })(),
   };
   out.withCss = withCss;
-  const usageLabels = [...document.querySelectorAll("[data-chatgpt-desktop-usage-percent]")];
+  const usageLabels = [...document.querySelectorAll("[data-specshell-usage-percent]")];
   out.sidebarUsage = {
     scope: "structure-only",
     persistenceVerified: false,
@@ -157,7 +158,7 @@ function auditPage(anchors, withCss) {
 }
 
 function auditHints() {
-  const overlay = document.querySelector("[data-chatgpt-desktop-hints='true']");
+  const overlay = document.querySelector("[data-specshell-hints='true']");
   if (!overlay) return { total: 0, regions: {} };
   const regions = {};
   let total = 0;
@@ -422,7 +423,7 @@ app.on("browser-window-created", (_event, win) => {
       if (process.env.AUDIT_CONVERSATION === "1") {
         const available = await run(wc, `(() => {
           const destinations = [...new Set([...document.querySelectorAll('#app-shell-sidebar a[href^="/c/"]')].map(element => element.href))].slice(0, 3);
-          window.__edgeAuditNavigation = { destinations, controller: window.__chatgptDesktopVimiumNavigation, document: {}, visited: new Set() };
+          window.__edgeAuditNavigation = { destinations, controller: window.__specShellVimiumNavigation, document: {}, visited: new Set() };
           window.__edgeAuditDocument = window.__edgeAuditNavigation.document;
           window.__edgeAuditTopCalls = 0;
           const original = Element.prototype.scrollTo;
@@ -442,7 +443,7 @@ app.on("browser-window-created", (_event, win) => {
             const state = window.__edgeAuditNavigation;
             state.visited.add(location.href);
             return { sameDocument: window.__edgeAuditDocument === state.document,
-              sameController: state.controller === window.__chatgptDesktopVimiumNavigation, visited: state.visited.size };
+              sameController: state.controller === window.__specShellVimiumNavigation, visited: state.visited.size };
           })()`);
           if (result.chatSwitches.length === 0) {
             const route = await auditRoute(wc, "conversation", css, result.progress);

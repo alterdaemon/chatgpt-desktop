@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ fromJSON(github.event_name == 'push' && github.repository == 'alterdaemon/chatgpt-desktop' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.CHATGPT_TRUSTED_RUNNER || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(github.event_name == 'push' && github.repository == 'specArchitect/specShell' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.SPECSHELL_TRUSTED_RUNNER || '["ubuntu-latest"]') }}
 
     steps:
       - name: Checkout

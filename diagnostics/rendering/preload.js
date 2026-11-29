@@ -39,10 +39,10 @@ function diagnosticPageProbe(test) {
     return result;
   }
   if (test && Object.prototype.hasOwnProperty.call(test, "payload")) return summarize(test.payload);
-  if (window.__chatgptRenderDiagnostics) return;
+  if (window.__specShellRenderDiagnostics) return;
   const queue = [];
   const emit = data => { if (queue.length >= 32) queue.shift(); queue.push(data); };
-  Object.defineProperty(window, "__chatgptRenderDiagnostics", { value: { queue }, configurable: true });
+  Object.defineProperty(window, "__specShellRenderDiagnostics", { value: { queue }, configurable: true });
   function eligible(input, method) {
     try {
       if ((method || "GET").toUpperCase() !== "GET") return false;

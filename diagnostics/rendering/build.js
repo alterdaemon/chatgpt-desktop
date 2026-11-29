@@ -11,7 +11,7 @@ function prepareStage(root, stage, suffix) {
   if (!/^renderdiag\.[1-9]\d*$/.test(suffix)) throw new Error("Use a suffix such as renderdiag.3");
   fs.mkdirSync(stage);
   // Explicit inputs only: no profiles, credentials, tests, old outputs or .env.
-  for (const name of ["package.json", "package-lock.json", "main.js", "app-logic.js", "preload.js", "LICENSE", "NOTICE", "page-modules", "build/icons", "packaging/flatpak/release"]) {
+  for (const name of ["package.json", "package-lock.json", "main.js", "app-logic.js", "preload.js", "LICENSE", "NOTICE", "TRADEMARKS.md", "page-modules", "build/icons", "packaging/flatpak/release", "packaging/appimage"]) {
     fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true });
   }
   const pkgPath = path.join(stage, "package.json");
@@ -35,7 +35,7 @@ function prepareStage(root, stage, suffix) {
   for (const [source, destination] of [["main.js", "render-diagnostics.js"], ["preload.js", "render-diagnostic-preload.js"]]) {
     fs.copyFileSync(path.join(root, "diagnostics/rendering", source), path.join(stage, destination));
   }
-  const manifestPath = path.join(stage, "packaging/flatpak/release/io.github.alterdaemon.chatgpt-desktop.yml");
+  const manifestPath = path.join(stage, "packaging/flatpak/release/io.github.specarchitect.specshell.yml");
   fs.writeFileSync(manifestPath, replaceOnce(fs.readFileSync(manifestPath, "utf8"), "branch: stable", "branch: render-diagnostic"));
   const builderPath = path.join(stage, "packaging/flatpak/release/build-flatpak.sh");
   fs.writeFileSync(builderPath, replaceOnce(fs.readFileSync(builderPath, "utf8"), '"${APP_ID}" stable', '"${APP_ID}" render-diagnostic'));
@@ -53,7 +53,7 @@ function build(suffix) {
     const stage = path.join(task, "source");
     const version = prepareStage(root, stage, suffix);
     const arch = execFileSync("flatpak", ["--default-arch"], { encoding: "utf8" }).trim();
-    const filename = `chatgpt-desktop_${version}_${arch}.flatpak`;
+    const filename = `specshell_${version}_${arch}.flatpak`;
     const destination = path.join(root, "dist", filename);
     if (fs.existsSync(destination)) throw new Error("Diagnostic output exists; choose a new revision suffix.");
     for (const command of ["build:linux:dir", "build:flatpak:release"]) {

@@ -17,7 +17,7 @@ let profile;
 
 const scrollTop = () => page.locator("#scroll-root").evaluate((element) => element.scrollTop);
 const scrollLeft = () => page.locator("#scroll-root").evaluate((element) => element.scrollLeft);
-const overlay = () => page.locator("[data-chatgpt-desktop-hints='true']");
+const overlay = () => page.locator("[data-specshell-hints='true']");
 
 async function resetPage() {
   await page.evaluate(() => {
@@ -48,7 +48,7 @@ test.beforeAll(async () => {
   app = await launchApp(profile, fixture.url);
   page = await app.firstWindow();
   await page.waitForURL(fixture.url);
-  await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+  await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
   await trackExternalOpens(app);
 });
 
@@ -215,7 +215,7 @@ test("routes alternate hints for links through the external open policy", async 
 test("stops handling keys entirely while the feature is disabled", async () => {
   await clickMenuItem(app, "Vimium-Style Navigation", { checked: false });
   await expect
-    .poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled()))
+    .poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled()))
     .toBe(false);
 
   const before = await scrollTop();
@@ -229,7 +229,7 @@ test("stops handling keys entirely while the feature is disabled", async () => {
 
   await clickMenuItem(app, "Vimium-Style Navigation", { checked: true });
   await expect
-    .poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled()))
+    .poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled()))
     .toBe(true);
 
   await page.keyboard.press("j");

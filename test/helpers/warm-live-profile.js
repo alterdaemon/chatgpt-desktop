@@ -58,10 +58,10 @@ function profileEnv(profileRoot) {
   };
 }
 
-// main.js pins userData to XDG_DATA_HOME/chatgpt-desktop, so only that jar
+// main.js pins userData to XDG_DATA_HOME/specshell, so only that jar
 // counts; a session stored anywhere else is invisible to the app.
 function userDataPath(profileRoot) {
-  return path.join(profileRoot, "data", "chatgpt-desktop");
+  return path.join(profileRoot, "data", "specshell");
 }
 
 // Cookie values are encrypted on disk but names are not, so the presence of the
@@ -100,6 +100,7 @@ function profileIsAuthenticated(profileRoot) {
 // cannot be driven from the automated session itself.
 function warmLiveProfile(profileRoot, credentials, timeoutMs = 240000) {
   return new Promise((resolve, reject) => {
+    fs.mkdirSync(profileRoot, { recursive: true, mode: 0o700 });
     const child = spawn(require("electron"), [warmMain], {
       env: {
         ...process.env,

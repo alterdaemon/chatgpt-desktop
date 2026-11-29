@@ -4,7 +4,7 @@ const { createProfile, launchApp, clickMenuItem, getZoomFactor, trackExternalOpe
 
 test.describe.configure({ mode: "serial" });
 let app, page, profile, fixture;
-const overlay = "[data-chatgpt-desktop-hints='true']";
+const overlay = "[data-specshell-hints='true']";
 async function press(key, { repeat = false, modifiers = /^[qx]$/i.test(key) ? ["alt"] : ["control"] } = {}) {
   await app.evaluate(({ BrowserWindow }, { key, repeat, modifiers }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
@@ -129,7 +129,7 @@ test("the supplied Codex control is not lost when the site wraps its rail in mai
     expect(await counts()).toMatchObject({ codex: 1, newChat: 0 });
   } finally {
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+    await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
   }
 });
 
@@ -157,7 +157,7 @@ test("Codex keeps the existing external-window policy", async () => {
   } finally {
     // Reload the isolated fixture to restore the site's normal action.
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+    await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
     await trackExternalOpens(app);
   }
 });
@@ -247,7 +247,7 @@ for (const key of ["Q", "X", "T"]) test(`${key} preserves website confirmation a
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: key === "X" ? "Codex" : "Home", exact: true })).toBeVisible();
   expect(await counts()).toMatchObject({ submitted: 0, back: 0 });
-  await expect.poll(() => page.evaluate(() => window.__chatgptDesktopActionConfirmation === undefined)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__specShellActionConfirmation === undefined)).toBe(true);
 });
 
 test("temporary shortcut continues after confirming the preliminary Home action", async () => {
@@ -303,7 +303,7 @@ for (const [path, mode, count] of [["/settings/account", "f", 27], ["/projects",
     await expect(page.locator(overlay)).toBeVisible();
     const code = await page.evaluate(() => {
       const r = document.querySelector("#back").getBoundingClientRect();
-      return [...document.querySelectorAll("[data-chatgpt-desktop-hints] > div")].find(el => Math.abs(parseFloat(el.style.left) - r.left - 4) < 3 && Math.abs(parseFloat(el.style.top) - r.top - 4) < 3)?.getAttribute("data-hint-code");
+      return [...document.querySelectorAll("[data-specshell-hints] > div")].find(el => Math.abs(parseFloat(el.style.left) - r.left - 4) < 3 && Math.abs(parseFloat(el.style.top) - r.top - 4) < 3)?.getAttribute("data-hint-code");
     });
     expect(code).toHaveLength(2);
     await page.keyboard.type(code);

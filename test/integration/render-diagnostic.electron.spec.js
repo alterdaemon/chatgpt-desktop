@@ -45,7 +45,7 @@ for (const userAgentMode of ["browser", "native"]) for (const args of [
       };
     });
     expect(agent).toContain(`Chrome/${runtime.chrome}`);
-    if (browserAgent) expect(agent).not.toMatch(/(?:Electron|chatgpt-desktop)\//i);
+    if (browserAgent) expect(agent).not.toMatch(/(?:Electron|specshell)\//i);
     else expect(agent).toContain(`Electron/${runtime.electron}`);
     expect(runtime.fallback).toBe(agent);
     expect(runtime.contents).toBe(agent);
@@ -56,10 +56,10 @@ for (const userAgentMode of ["browser", "native"]) for (const args of [
     expect(runtime.preferences.contextIsolation).toBe(true);
     expect(runtime.preferences.nodeIntegration).toBe(false);
     if (!diagnosing) {
-      expect(await page.evaluate(() => Boolean(window.__chatgptRenderDiagnostics))).toBe(false);
+      expect(await page.evaluate(() => Boolean(window.__specShellRenderDiagnostics))).toBe(false);
       return;
     }
-    await page.waitForFunction(() => Boolean(window.__chatgptRenderDiagnostics));
+    await page.waitForFunction(() => Boolean(window.__specShellRenderDiagnostics));
     const secret = "PRIVATE_VALUE_MUST_NOT_BE_RECORDED";
     const requests = [];
     let affected = false;
@@ -74,55 +74,55 @@ for (const userAgentMode of ["browser", "native"]) for (const args of [
     });
     for (const endpoint of ["conversation", "conversations"]) {
       await page.evaluate(async endpoint => {
-        window.__chatgptRenderDiagnostics.queue.length = 0;
+        window.__specShellRenderDiagnostics.queue.length = 0;
         await fetch(`https://chatgpt.com/backend-api/${endpoint}/00000000-0000-0000-0000-000000000000`).then(r => r.json());
       }, endpoint);
-      await page.waitForFunction(() => window.__chatgptRenderDiagnostics.queue.some(row => row.event === "response-shape"));
-      const rows = await page.evaluate(() => window.__chatgptRenderDiagnostics.queue);
+      await page.waitForFunction(() => window.__specShellRenderDiagnostics.queue.some(row => row.event === "response-shape"));
+      const rows = await page.evaluate(() => window.__specShellRenderDiagnostics.queue);
       expect(rows.find(row => row.event === "response-shape").messages[0].richCode).toBe(true);
       expect(JSON.stringify(rows)).not.toContain(secret);
     }
     affected = true;
     requests.length = 0;
     await page.evaluate(async () => {
-      window.__chatgptRenderDiagnostics.queue.length = 0;
+      window.__specShellRenderDiagnostics.queue.length = 0;
       await fetch("https://chatgpt.com/backend-api/conversations/00000000-0000-0000-0000-000000000000").then(r => r.json());
     });
-    await page.waitForFunction(() => window.__chatgptRenderDiagnostics.queue.some(row => row.transport === "legacy-comparison"));
-    const rows = await page.evaluate(() => window.__chatgptRenderDiagnostics.queue);
+    await page.waitForFunction(() => window.__specShellRenderDiagnostics.queue.some(row => row.transport === "legacy-comparison"));
+    const rows = await page.evaluate(() => window.__specShellRenderDiagnostics.queue);
     expect(rows.find(row => row.transport === "fetch").messages[0].richCode).toBe(false);
     expect(rows.find(row => row.transport === "legacy-comparison").messages[0].richCode).toBe(true);
     expect(JSON.stringify(rows)).not.toContain(secret);
     expect(requests).toEqual([{ legacy: false, method: "GET" }, { legacy: true, method: "GET" }]);
     requests.length = 0;
     await page.evaluate(async () => {
-      window.__chatgptRenderDiagnostics.queue.length = 0;
+      window.__specShellRenderDiagnostics.queue.length = 0;
       for (const digit of ["1", "2"]) {
         await fetch(`https://chatgpt.com/backend-api/conversations/00000000-0000-0000-0000-00000000000${digit}`).then(r => r.json());
       }
     });
     await page.waitForFunction(() => {
-      const rows = window.__chatgptRenderDiagnostics.queue;
+      const rows = window.__specShellRenderDiagnostics.queue;
       return rows.filter(row => row.transport === "fetch").length === 2 && rows.filter(row => row.transport === "legacy-comparison").length === 1;
     });
     // One comparison above plus one here: never more than two per document.
     expect(requests.filter(request => request.legacy)).toHaveLength(1);
     affected = false;
     await page.evaluate(() => new Promise(resolve => {
-      window.__chatgptRenderDiagnostics.queue.length = 0;
+      window.__specShellRenderDiagnostics.queue.length = 0;
       const request = new XMLHttpRequest();
       request.open("GET", "https://chatgpt.com/backend-api/conversations/00000000-0000-0000-0000-000000000000/messages");
       request.onload = resolve;
       request.send();
     }));
-    await page.waitForFunction(() => window.__chatgptRenderDiagnostics.queue.some(row => row.transport === "xhr"));
-    expect(JSON.stringify(await page.evaluate(() => window.__chatgptRenderDiagnostics.queue))).not.toContain(secret);
+    await page.waitForFunction(() => window.__specShellRenderDiagnostics.queue.some(row => row.transport === "xhr"));
+    expect(JSON.stringify(await page.evaluate(() => window.__specShellRenderDiagnostics.queue))).not.toContain(secret);
     await page.evaluate(async () => {
-      window.__chatgptRenderDiagnostics.queue.length = 0;
+      window.__specShellRenderDiagnostics.queue.length = 0;
       await fetch("https://chatgpt.com/backend-api/conversations/00000000-0000-0000-0000-000000000000", { method: "POST" });
       await fetch("https://chatgpt.com/backend-api/me").then(r => r.json());
     });
-    expect(await page.evaluate(() => window.__chatgptRenderDiagnostics.queue.some(row => row.event === "response-shape"))).toBe(false);
+    expect(await page.evaluate(() => window.__specShellRenderDiagnostics.queue.some(row => row.event === "response-shape"))).toBe(false);
   } finally {
     await app?.close();
     await new Promise(resolve => server.close(resolve));

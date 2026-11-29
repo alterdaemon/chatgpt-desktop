@@ -22,7 +22,7 @@ test.describe("window security model and external link policy", () => {
     app = await launchApp(profile, fixture.url);
     page = await app.firstWindow();
     await page.waitForURL(fixture.url);
-    await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+    await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
     await trackExternalOpens(app);
   });
 
@@ -112,7 +112,7 @@ test.describe("window security model and external link policy", () => {
 
     await expect
       .poll(() => readExternalOpens(app))
-      .toContain("https://github.com/alterdaemon/chatgpt-desktop");
+      .toContain("https://github.com/specArchitect/specShell");
   });
 });
 
@@ -144,7 +144,7 @@ test.describe("quit shortcut", () => {
     try {
       const page = await app.firstWindow();
       await page.waitForURL(fixture.url);
-      await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+      await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
 
       const closed = new Promise((resolve) => app.on("close", resolve));
 

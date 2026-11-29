@@ -1,7 +1,8 @@
 /*
- * ChatGPT Desktop Wrapper
- * Developer: alter.daemon <4732829+alterdaemon@users.noreply.github.com>
- * License: MIT
+ * specShell
+ * Developer: specArchitect
+ * Author: alter.daemon (https://github.com/alterdaemon)
+ * License: Apache-2.0; see NOTICE for upstream attribution.
  */
 
 window.addEventListener("DOMContentLoaded", () => {

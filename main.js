@@ -1,7 +1,8 @@
 /*
- * ChatGPT Desktop Wrapper
- * Developer: alter.daemon <4732829+alterdaemon@users.noreply.github.com>
- * License: MIT
+ * specShell
+ * Developer: specArchitect
+ * Author: alter.daemon (https://github.com/alterdaemon)
+ * License: Apache-2.0; see NOTICE for upstream attribution.
  */
 
 const path = require("path");
@@ -31,6 +32,8 @@ const {
   dialog,
 } = require("electron");
 
+app.setName("specShell");
+
 let cachedCss = "";
 let cachedScripts = [];
 let allowQuit = false;
@@ -47,7 +50,7 @@ const initialUrl = getInitialUrl(process.env);
 const deniedPermissionsLogged = new Set();
 const DEFAULT_SHOW_SHORTCUT = "CommandOrControl+Shift+Space";
 let showShortcut = DEFAULT_SHOW_SHORTCUT;
-const REPO_URL = "https://github.com/alterdaemon/chatgpt-desktop";
+const REPO_URL = "https://github.com/specArchitect/specShell";
 let cachedVimiumNavigationModule = "";
 let cachedSidebarUsageModule = "";
 let chatActionInFlight = false;
@@ -55,6 +58,8 @@ let chatActionInFlight = false;
 app.commandLine.appendSwitch("disable-smooth-scrolling");
 app.commandLine.appendSwitch("disable-gpu-vsync");
 app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+// Window association must use the public ID, independently of the keyring name.
+app.commandLine.appendSwitch("class", "io.github.specarchitect.specshell");
 
 // Capture the unmodified runtime identity before selecting the saved startup mode.
 const nativeUserAgent = app.userAgentFallback;
@@ -74,12 +79,12 @@ function getCacheRoot() {
 const configRoot = getConfigRoot();
 const dataRoot = getDataRoot();
 const cacheRoot = getCacheRoot();
-const appConfigPath = path.join(configRoot, "chatgpt-desktop");
-const appDataPath = path.join(dataRoot, "chatgpt-desktop");
+const appConfigPath = path.join(configRoot, "specshell");
+const appDataPath = path.join(dataRoot, "specshell");
 const stylesPath = path.join(appConfigPath, "styles");
 const scriptsPath = path.join(appConfigPath, "scripts");
 const settingsPath = path.join(appConfigPath, "settings.json");
-const cachePath = path.join(cacheRoot, "chatgpt-desktop");
+const cachePath = path.join(cacheRoot, "specshell");
 const crashDumpsPath = path.join(cachePath, "crashpad");
 const vimiumNavigationModulePath = path.join(__dirname, "page-modules", "vimium-navigation.js");
 
@@ -442,7 +447,7 @@ function inspectChatActionPage(toggleExpected, watchConfirmation, navigationActi
       }
     }
   }
-  const watchKey = "__chatgptDesktopActionConfirmation";
+  const watchKey = "__specShellActionConfirmation";
   if (typeof watchConfirmation === "boolean") {
     window[watchKey]?.observer.disconnect();
     delete window[watchKey];
@@ -604,8 +609,8 @@ function saveCurrentSettings() {
 function showAbout() {
   dialog.showMessageBox({
     type: "info",
-    title: "About ChatGPT Desktop",
-    message: "ChatGPT Desktop (Unofficial)",
+    title: "About specShell",
+    message: "specShell",
     detail: [
       `Version: ${app.getVersion()}`,
       `Node: ${process.versions.node}`,
@@ -700,7 +705,7 @@ function ensureVimiumNavigationModule(window = mainWindow) {
   }
 
   return window.webContents.executeJavaScript(
-    "Boolean(window.__chatgptDesktopVimiumNavigation)",
+    "Boolean(window.__specShellVimiumNavigation)",
     true
   ).then((installed) => {
     if (installed) {
@@ -725,8 +730,8 @@ function applyVimiumNavigationEnabled(window = mainWindow) {
 
     return window.webContents.executeJavaScript(
       `(() => {
-        if (window.__chatgptDesktopVimiumNavigation) {
-          window.__chatgptDesktopVimiumNavigation.setEnabled(${enabledLiteral});
+        if (window.__specShellVimiumNavigation) {
+          window.__specShellVimiumNavigation.setEnabled(${enabledLiteral});
         }
       })();`,
       true
@@ -924,8 +929,8 @@ function createTray() {
 
   try {
     tray = new Tray(getTrayIcon());
-    tray.setToolTip("ChatGPT");
-    tray.setTitle("ChatGPT");
+    tray.setToolTip("specShell");
+    tray.setTitle("specShell");
     updateTrayMenu();
     tray.on("click", () => {
       revealMainWindow();
@@ -1052,7 +1057,7 @@ function createWindow() {
       try {
         const shouldRun = await mainWindow.webContents.executeJavaScript(`
           (() => {
-            const registry = window.__chatgptDesktopUserScriptRegistry || (window.__chatgptDesktopUserScriptRegistry = Object.create(null));
+            const registry = window.__specShellUserScriptRegistry || (window.__specShellUserScriptRegistry = Object.create(null));
             const routeKey = location.href;
             const fileKey = ${JSON.stringify(fileName)};
             const scriptSignature = ${JSON.stringify(signature)};
@@ -1073,7 +1078,7 @@ function createWindow() {
         await mainWindow.webContents.executeJavaScript(script);
         await mainWindow.webContents.executeJavaScript(`
           (() => {
-            const registry = window.__chatgptDesktopUserScriptRegistry || (window.__chatgptDesktopUserScriptRegistry = Object.create(null));
+            const registry = window.__specShellUserScriptRegistry || (window.__specShellUserScriptRegistry = Object.create(null));
             registry[${JSON.stringify(fileName)}] = {
               routeKey: ${JSON.stringify(shouldRun.routeKey)},
               scriptSignature: ${JSON.stringify(shouldRun.scriptSignature)}
@@ -1084,7 +1089,7 @@ function createWindow() {
         try {
           await mainWindow.webContents.executeJavaScript(`
             (() => {
-              const registry = window.__chatgptDesktopUserScriptRegistry;
+              const registry = window.__specShellUserScriptRegistry;
               if (registry) {
                 delete registry[${JSON.stringify(fileName)}];
               }

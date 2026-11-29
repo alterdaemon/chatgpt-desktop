@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.0] - 2026-11-29
+
+### Changed
+
+- Renamed the application to **specShell**, developed by **specArchitect**, and moved the project to [specArchitect/specShell](https://github.com/specArchitect/specShell).
+- Linux packages and the executable are now named `specshell`; the application and Flatpak ID is `io.github.specarchitect.specshell`.
+- specShell is a clean installation with its own `specshell` configuration, data and cache directories and its own credential identity. Sign in and configure it independently; other application profiles are not imported or modified.
+- Updated copyright attribution to [alter.daemon (specArchitect)](https://github.com/alterdaemon), with a combined name, logo and artwork notice.
+- Added a [Trademark Policy](TRADEMARKS.md): unmodified official releases and packaging-only adaptations may retain the name and logo; substantially modified versions need independent branding unless written permission is granted. Truthful references remain permitted, and Apache-2.0 source rights are unchanged.
+
+### Security
+
+- AppImage launchers no longer disable Chromium's sandbox automatically. Startup requires a working sandbox instead of silently weakening isolation.
+
 ## [1.11.1] - 2026-11-29
 
 ### Added

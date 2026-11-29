@@ -11,7 +11,7 @@ const exampleCss = fs.readFileSync(
   "utf8"
 );
 
-const overlayMarkers = "[data-chatgpt-desktop-hints='true'] > div";
+const overlayMarkers = "[data-specshell-hints='true'] > div";
 
 async function launch(css) {
   const fixture = await startFixtureServer("app-shell-fixture.html");
@@ -19,7 +19,7 @@ async function launch(css) {
   const app = await launchApp(profile, fixture.url);
   const page = await app.firstWindow();
   await page.waitForURL(fixture.url);
-  await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+  await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
   return {
     app,
     page,
@@ -56,7 +56,7 @@ for (const stylesheet of [undefined, exampleCss]) {
       await scroller.click({ position: { x: 200, y: 150 } });
       await expect(scroller).toBeFocused();
       await page.keyboard.press("f");
-      await expect(page.locator("[data-chatgpt-desktop-hints]")).toBeVisible();
+      await expect(page.locator("[data-specshell-hints]")).toBeVisible();
       expect(await scroller.evaluate(el => el.matches(":focus-visible"))).toBe(true);
       await expect(page.locator("#transcript-focus-ring")).toHaveCSS("box-shadow", "none");
       await page.keyboard.press("Escape");
@@ -261,7 +261,7 @@ test.describe("example stylesheet", () => {
       for (const selector of ["main", "[data-app-shell-main-content-layout]", "[data-app-action-timeline-scroll]"]) {
         await page.locator(selector).focus();
         await page.keyboard.press("f");
-        await expect(page.locator("[data-chatgpt-desktop-hints]")).toBeVisible();
+        await expect(page.locator("[data-specshell-hints]")).toBeVisible();
         await expect(page.locator(selector)).toHaveCSS("border-top-color", "rgb(10, 10, 10)");
         await expect(page.locator(selector)).toHaveCSS("outline-style", "none");
         await expect(page.locator(selector)).toHaveCSS("box-shadow", "none");
@@ -319,7 +319,7 @@ test.describe("Vimium-style navigation across the application window", () => {
         const y = parseFloat(marker.style.top);
         const target = document
           .elementsFromPoint(x + 8, y + 8)
-          .find((element) => !element.closest("[data-chatgpt-desktop-hints='true']"));
+          .find((element) => !element.closest("[data-specshell-hints='true']"));
         const region = !target ? "none"
           : target.closest("#app-shell-sidebar") ? "sidebar"
           : target.closest("main > header") ? "header"
@@ -455,11 +455,11 @@ test.describe("Vimium-style navigation across the application window", () => {
     await page.mouse.move(150, 300);
     await clickMenuItem(session.app, "Vimium-Style Navigation", { checked: false });
     await expect
-      .poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled()))
+      .poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled()))
       .toBe(false);
     await clickMenuItem(session.app, "Vimium-Style Navigation", { checked: true });
     await expect
-      .poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled()))
+      .poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled()))
       .toBe(true);
 
     // Disabling dropped the remembered pointer position, so the main region is chosen.

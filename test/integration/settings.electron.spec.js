@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const { test, expect } = require("@playwright/test");
 const { startFixtureServer } = require("../helpers/fixture-server");
 const {
@@ -110,7 +112,7 @@ test.describe("menus, zoom and spellcheck", () => {
     app = await launchApp(profile, fixture.url);
     page = await app.firstWindow();
     await page.waitForURL(fixture.url);
-    await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+    await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
   });
 
   test.afterAll(async () => {
@@ -170,6 +172,22 @@ test.describe("menus, zoom and spellcheck", () => {
 
     await clickZoomItem(app, "Actual");
     expect(await getZoomFactor(app)).toBeCloseTo(1, 5);
+  });
+
+  test("About shows the public specShell identity and current runtime versions", async () => {
+    const about = await app.evaluate(({ dialog, Menu, app }) => {
+      let shown;
+      const original = dialog.showMessageBox;
+      dialog.showMessageBox = options => { shown = options; return Promise.resolve({ response: 0 }); };
+      try {
+        Menu.getApplicationMenu().items[0].submenu.items.find(item => item.label === "About").click();
+        return { shown, version: app.getVersion(), electron: process.versions.electron };
+      } finally { dialog.showMessageBox = original; }
+    });
+    expect(about.shown.title).toBe("About specShell");
+    expect(about.shown.message).toBe("specShell");
+    expect(about.shown.detail).toContain(`Version: ${require("../../package.json").version}`);
+    expect(about.shown.detail).toContain(`Electron: ${about.electron}`);
   });
 
   test("clamps zoom to the supported range in both directions", async () => {
@@ -265,11 +283,11 @@ test.describe("settings file handling at startup", () => {
     try {
       const page = await app.firstWindow();
       await page.waitForURL(fixture.url);
-      await page.waitForFunction(() => Boolean(window.__chatgptDesktopVimiumNavigation));
+      await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
 
       expect(await getZoomFactor(app)).toBeCloseTo(1.5, 5);
       await expect
-        .poll(() => page.evaluate(() => window.__chatgptDesktopVimiumNavigation.isEnabled()))
+        .poll(() => page.evaluate(() => window.__specShellVimiumNavigation.isEnabled()))
         .toBe(false);
       await expect
         .poll(() => page.locator("#prompt-textarea").getAttribute("spellcheck"))
@@ -279,6 +297,98 @@ test.describe("settings file handling at startup", () => {
       await app.close();
       profile.remove();
     }
+  });
+
+  test("starts with fresh defaults and leaves populated former directories untouched and unused", async () => {
+    const profile = createProfile();
+    const formerFiles = {
+      "config/chatgpt-desktop/settings.json": JSON.stringify({ zoomFactor: 2, spellCheckEnabled: true, vimiumNavigationEnabled: false, userAgentMode: "native" }),
+      "config/chatgpt-desktop/styles/custom.css": "#thread { border-top: 9px solid rgb(9, 8, 7) !important; }",
+      "config/chatgpt-desktop/scripts/old.js": "window.__formerCustomization = true;",
+      "data/chatgpt-desktop/retained-state": "former-profile-state",
+      "cache/chatgpt-desktop/retained-cache": "former-cache-state",
+    };
+    for (const [name, contents] of Object.entries(formerFiles)) {
+      const filename = path.join(profile.root, name);
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      fs.writeFileSync(filename, contents);
+    }
+    const formerState = () => {
+      const state = {};
+      const visit = filename => {
+        const stat = fs.statSync(filename);
+        state[path.relative(profile.root, filename)] = {
+          mode: stat.mode & 0o777, contents: stat.isDirectory() ? null : fs.readFileSync(filename),
+        };
+        if (stat.isDirectory()) for (const name of fs.readdirSync(filename)) visit(path.join(filename, name));
+      };
+      for (const kind of ["config", "data", "cache"]) visit(path.join(profile.root, kind, "chatgpt-desktop"));
+      return state;
+    };
+    const before = formerState();
+    let app;
+    try {
+      app = await launchApp(profile, fixture.url);
+      const page = await app.firstWindow();
+      await page.waitForURL(fixture.url);
+      await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
+      await page.waitForFunction(() => window.__specShellVimiumNavigation?.isEnabled());
+      expect(profile.readSettings()).toEqual(DEFAULT_SETTINGS);
+      expect(await getZoomFactor(app)).toBe(1);
+      expect(await page.evaluate(() => window.__formerCustomization)).toBeUndefined();
+      await expect(page.locator("#thread")).not.toHaveCSS("border-top-width", "9px");
+      expect(await app.evaluate(async ({ app, session }, url) => ({
+        name: app.getName(), path: app.getPath("userData"), crashDumps: app.getPath("crashDumps"),
+        cookies: (await session.defaultSession.cookies.get({ url })).length,
+      }), fixture.url)).toEqual({
+        name: "specShell", path: path.join(profile.root, "data", "specshell"),
+        crashDumps: path.join(profile.root, "cache", "specshell", "crashpad"), cookies: 0,
+      });
+      expect(fs.readdirSync(path.join(profile.configPath, "styles"))).toEqual([]);
+      expect(fs.readdirSync(path.join(profile.configPath, "scripts"))).toEqual([]);
+      await app.close();
+      app = null;
+      expect(formerState()).toEqual(before);
+    } finally { await app?.close(); profile.remove(); }
+  });
+
+  test("retains new specshell settings, customizations and persistent profile state across restarts", async () => {
+    const profile = createProfile({
+      settings: JSON.stringify({ zoomFactor: 1.25, spellCheckEnabled: true, userAgentMode: "browser" }),
+      css: "#thread { border-top: 8px solid rgb(3, 2, 1) !important; }",
+      scripts: { "persistent.js": "window.__specShellCustomization = true;" },
+    });
+    const dataPath = path.join(profile.root, "data", "specshell");
+    fs.mkdirSync(dataPath, { recursive: true });
+    const retained = path.join(dataPath, "retained-state");
+    fs.writeFileSync(retained, "existing-state");
+    let app;
+    try {
+      app = await launchApp(profile, fixture.url);
+      let page = await app.firstWindow();
+      await page.waitForURL(fixture.url);
+      await page.evaluate(() => localStorage.setItem("specshell-state", "retained"));
+      await app.evaluate(async ({ session }, url) => {
+        await session.defaultSession.cookies.set({ url, name: "specshell-fixture", value: "retained", httpOnly: true, expirationDate: Date.now() / 1000 + 3600 });
+        await session.defaultSession.cookies.flushStore();
+        session.defaultSession.flushStorageData();
+      }, fixture.url);
+      await app.close();
+      app = await launchApp(profile, fixture.url);
+      page = await app.firstWindow();
+      await page.waitForURL(fixture.url);
+      await page.waitForFunction(() => window.__specShellCustomization === true);
+      await expect(page.locator("#thread")).toHaveCSS("border-top-width", "8px");
+      expect(await getZoomFactor(app)).toBe(1.25);
+      expect(await page.evaluate(() => localStorage.getItem("specshell-state"))).toBe("retained");
+      expect(await app.evaluate(async ({ app, session }, url) => ({
+        name: app.getName(), path: app.getPath("userData"),
+        cookie: (await session.defaultSession.cookies.get({ url, name: "specshell-fixture" }))[0]?.value,
+      }), fixture.url)).toEqual({ name: "specShell", path: dataPath, cookie: "retained" });
+      expect(profile.readSettings()).toMatchObject({ zoomFactor: 1.25, spellCheckEnabled: true, userAgentMode: "browser" });
+      expect(fs.readFileSync(retained, "utf8")).toBe("existing-state");
+      for (const root of ["config", "data", "cache"]) expect(fs.existsSync(path.join(profile.root, root, "specshell"))).toBe(true);
+    } finally { await app?.close(); profile.remove(); }
   });
 
   test("recovers from a malformed settings file by rewriting defaults", async () => {

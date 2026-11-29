@@ -12,6 +12,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
 }
 const PROMPT = "Reply with exactly LIVE_SMOKE_OK and no other text.";
 const result = {};
+app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 let finished = false;
 function finish(code) {

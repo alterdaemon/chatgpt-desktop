@@ -8,11 +8,11 @@ const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
 test("window-local Settings, Home and temporary shortcuts operate the real signed-in UI", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
-  const profileRoot = process.env.CHATGPT_DESKTOP_LIVE_PROFILE || path.join(projectRoot, ".live-chatgpt-profile");
+  const profileRoot = process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
   await ensureAuthenticatedProfile(profileRoot);
   const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
   expect(["browser", "native"]).toContain(expectedMode);
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-settings-audit-"));
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-settings-audit-"));
   const output = path.join(temporary, "result.json");
   try {
     const status = await new Promise((resolve, reject) => {

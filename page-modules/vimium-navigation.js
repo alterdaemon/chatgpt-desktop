@@ -1,16 +1,17 @@
 /*
- * ChatGPT Desktop Wrapper
- * Developer: alter.daemon <4732829+alterdaemon@users.noreply.github.com>
- * License: MIT
+ * specShell
+ * Developer: specArchitect
+ * Author: alter.daemon (https://github.com/alterdaemon)
+ * License: Apache-2.0; see NOTICE for upstream attribution.
  */
 
 (() => {
-  if (window.__chatgptDesktopVimiumNavigation) {
+  if (window.__specShellVimiumNavigation) {
     return;
   }
 
   const HINT_ALPHABET = "asdfghjklqwertyuiopzxcvbnm";
-  const HINT_OVERLAY_SELECTOR = "[data-chatgpt-desktop-hints='true']";
+  const HINT_OVERLAY_SELECTOR = "[data-specshell-hints='true']";
   const VERTICAL_STEP = 72;
   const HORIZONTAL_STEP = 48;
   const MAX_HINT_CANDIDATES = 420;
@@ -1241,7 +1242,7 @@
       this.hintLayoutDirty = false;
       this.attachHintModeListeners();
       this.overlay = document.createElement("div");
-      this.overlay.setAttribute("data-chatgpt-desktop-hints", "true");
+      this.overlay.setAttribute("data-specshell-hints", "true");
       Object.assign(this.overlay.style, {
         position: "fixed",
         inset: "0",
@@ -1369,7 +1370,7 @@
 
   const controller = new VimiumNavigationController();
 
-  window.__chatgptDesktopVimiumNavigation = {
+  window.__specShellVimiumNavigation = {
     isEnabled() {
       return controller.enabled;
     },
