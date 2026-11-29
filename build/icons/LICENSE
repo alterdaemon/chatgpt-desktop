@@ -3,6 +3,6 @@ Application icon license
 The files in this directory (the application icon in every size, and
 icon.svg) are Copyright (c) 2026 alter.daemon. All rights reserved.
 
-They are not covered by the MIT License that applies to the rest of this
+They are not covered by the Apache License 2.0 that applies to the source
 repository. They may be redistributed unmodified only as part of this
 application's packages; any other use requires written permission.

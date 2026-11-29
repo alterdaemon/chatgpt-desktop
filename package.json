@@ -9,7 +9,7 @@
     "name": "alter.daemon",
     "email": "4732829+alterdaemon@users.noreply.github.com"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "start": "electron .",
@@ -47,6 +47,9 @@
       "page-modules/vimium-navigation.js",
       "page-modules/sidebar-usage.js",
       "package.json",
+      "LICENSE",
+      "NOTICE",
+      "build/icons/LICENSE",
       "build/icons/icon.png"
     ],
     "linux": {

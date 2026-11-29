@@ -42,6 +42,11 @@ test("diagnostic staging is isolated, versioned and fails closed when source anc
     const pkg = JSON.parse(fs.readFileSync(path.join(stage, "package.json"), "utf8"));
     const main = fs.readFileSync(path.join(stage, "main.js"), "utf8");
     for (const name of ["render-diagnostics.js", "render-diagnostic-preload.js"]) assert.ok(pkg.build.files.includes(name));
+    for (const name of ["LICENSE", "NOTICE", "build/icons/LICENSE"]) {
+      assert.ok(require("../../package.json").build.files.includes(name));
+      assert.ok(pkg.build.files.includes(name));
+      assert.deepEqual(fs.readFileSync(path.join(stage, name)), fs.readFileSync(path.join(root, name)));
+    }
     assert.ok(!require("../../package.json").build.files.some(file => /diagnostic/.test(file)));
     assert.ok(!main.includes('activeUserAgent = userAgentMode === "native" ? nativeUserAgent : getBrowserUserAgent(nativeUserAgent);'));
     assert.match(main, /app\.userAgentFallback = nativeUserAgent;\s+require\("\.\/render-diagnostics"\)\.install\(\);\s+activeUserAgent = app\.userAgentFallback;\s+app\.userAgentFallback = activeUserAgent;/);

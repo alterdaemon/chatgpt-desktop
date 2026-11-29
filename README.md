@@ -30,13 +30,6 @@ For the best cross-distro compatibility, use the `.AppImage`, which should run o
 - Supports custom CSS and custom scripts for users who want to tailor the experience further
 - Ships as Linux-friendly `.AppImage`, `.deb`, and `.flatpak` packages
 
-## Developer
-
-- alter.daemon `<4732829+alterdaemon@users.noreply.github.com>`
-
-### Origins
-- Inspired by the original 1.0.0 wrapper by Stephan Coertzen
-
 ## Prerequisites (Debian stable / Ubuntu)
 
 ```bash
@@ -360,6 +353,8 @@ The app only opens the official ChatGPT website (`https://chatgpt.com`) in a des
 
 ## License
 
-The source code is released under the [MIT License](LICENSE).
+[Apache License 2.0](LICENSE) — Copyright (c) 2026 alter.daemon
 
-The application icon (`build/icons/`) is © 2026 alter.daemon. All rights reserved. It is not covered by the MIT License; see [build/icons/LICENSE](build/icons/LICENSE). It may be redistributed unmodified only as part of this application's packages; any other use requires written permission.
+Third-party components retain their own licenses.
+
+Application icons: Copyright (c) 2026 alter.daemon. All rights reserved.

@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.alterdaemon.chatgpt-desktop</id>
   <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>Apache-2.0</project_license>
   <name>ChatGPT Desktop (Unofficial)</name>
   <summary>Minimal Electron desktop shell for ChatGPT</summary>
   <developer id="com.alterdaemon">
