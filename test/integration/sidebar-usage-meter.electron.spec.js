@@ -126,6 +126,18 @@ test("suppression follows escaped native identities, remounts and ring attribute
     await expect(meter.locator("#diamond")).toHaveCSS("visibility", "visible");
     await meter.locator("#arc").evaluate(el => el.setAttribute("pathLength", "100"));
     await expect(meter.locator("#diamond")).toHaveCSS("visibility", "hidden");
+
+    await meter.locator("#arc").evaluate(el => el.setAttribute("stroke", "red"));
+    await expect(meter.locator("#diamond")).toHaveCSS("visibility", "visible");
+    // An intermediate style read used to arm stale structural CSS before the adapter's frame.
+    await meter.locator("#arc").evaluate(el => {
+      el.setAttribute("stroke", "currentColor");
+      getComputedStyle(document.querySelector("#diamond")).visibility;
+      el.setAttribute("pathLength", "50");
+    });
+    await expect(meter.locator("#diamond")).toHaveCSS("visibility", "visible");
+    await meter.locator("#arc").evaluate(el => el.setAttribute("pathLength", "100"));
+    await expect(meter.locator("#diamond")).toHaveCSS("visibility", "hidden");
   });
 });
 
@@ -147,7 +159,17 @@ test("unnamed role-button ring meters retain structural suppression at arbitrary
     await expect(page.locator(marker)).toHaveText("12%");
     await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
     await expect(meter.locator("#arc")).toHaveCSS("animation-name", "none");
-    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":has("))).toBe(true);
+    const style = page.locator("[data-chatgpt-desktop-usage-style]");
+    await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
+    expect(await style.textContent()).not.toContain(":has(");
+    await meter.evaluate(el => {
+      const decoy = document.createElement("button");
+      decoy.id = "fallback-decoy";
+      decoy.innerHTML = '<svg width="14" height="14"><path d="M0 0h14v14z"></path></svg>';
+      el.before(decoy);
+    });
+    await expect(page.locator("#fallback-decoy svg")).toHaveCSS("visibility", "visible");
+    await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
   });
 });
 
@@ -159,7 +181,7 @@ test("same-label decoys trigger a safe fallback without hiding their SVGs", asyn
       el.removeAttribute("id");
     });
     const style = page.locator("[data-chatgpt-desktop-usage-style]");
-    await expect.poll(() => style.evaluate(el => el.textContent.includes(":has("))).toBe(false);
+    await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
     await page.locator("aside").evaluate(el => {
       const decoy = document.createElement("button");
       decoy.id = "decoy";
@@ -167,11 +189,11 @@ test("same-label decoys trigger a safe fallback without hiding their SVGs", asyn
       decoy.innerHTML = '<svg width="14" height="14"><path d="M0 0h14v14z"></path></svg>';
       el.append(decoy);
     });
-    await expect.poll(() => style.evaluate(el => el.textContent.includes(":has("))).toBe(true);
+    await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
     await expect(page.locator("#decoy svg")).toHaveCSS("visibility", "visible");
     await expect(page.locator("#diamond")).toHaveCSS("visibility", "hidden");
     await page.locator("#decoy").evaluate(el => el.setAttribute("aria-label", "Other"));
-    await expect.poll(() => style.evaluate(el => el.textContent.includes(":has("))).toBe(false);
+    await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
     await expect(page.locator("#decoy svg")).toHaveCSS("visibility", "visible");
   });
 });
@@ -199,10 +221,80 @@ test("suppression follows a div sidebar and an unnamed sidebar added inside main
     });
     await expect(page.locator(marker)).toHaveCount(2);
     await expect(page.locator("main aside svg").first()).toHaveCSS("visibility", "hidden");
-    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":has("))).toBe(true);
+    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
     await page.locator("main aside").evaluate(el => el.remove());
     await expect(page.locator(marker)).toHaveCount(1);
-    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":has("))).toBe(false);
+    await expect.poll(() => page.locator("[data-chatgpt-desktop-usage-style]").evaluate(el => el.textContent.includes(":nth-child("))).toBe(false);
+  });
+});
+
+for (const search of ["?plain", "?ring"]) {
+  test(`unnamed meter suppression follows ring removal and restoration (${search})`, async () => {
+    await open(search, async page => {
+      await expect(page.locator(marker)).toHaveCount(1);
+      await page.locator("#meter").evaluate(el => {
+        el.setAttribute("data-testid", "unnamed-meter");
+        el.removeAttribute("id");
+        el.removeAttribute("aria-label");
+      });
+      const meter = page.getByTestId("unnamed-meter");
+      const nativeMarkup = await meter.evaluate(el => el.outerHTML);
+      const style = page.locator("[data-chatgpt-desktop-usage-style]");
+      await expect.poll(() => style.evaluate(el => el.textContent.includes(":nth-child("))).toBe(true);
+      expect(await style.textContent()).not.toContain(":has(");
+      await expect(meter.locator("#diamond")).toHaveCSS("visibility", "hidden");
+      await meter.locator("#arc").evaluate(el => el.setAttribute("pathLength", "50"));
+      await expect(meter.locator("#diamond")).toHaveCSS("visibility", "visible");
+      await expect(meter.locator("#arc")).not.toHaveCSS("animation-name", "none");
+      await expect(page.locator(marker)).toHaveCount(search === "?ring" ? 0 : 1);
+      await meter.locator("#arc").evaluate(el => el.setAttribute("pathLength", "100"));
+      await expect(meter.locator("#diamond")).toHaveCSS("visibility", "hidden");
+      await expect(meter.locator("#arc")).toHaveCSS("animation-name", "none");
+      await expect(page.locator(marker)).toHaveCount(1);
+      expect(await meter.evaluate(el => el.outerHTML)).toBe(nativeMarkup);
+      await expect(page.locator("#row-button svg")).toHaveCSS("visibility", "visible");
+    });
+  });
+}
+
+test("positional suppression follows unnamed sidebar ancestors inside main without resize", async () => {
+  await open("?plain", async page => {
+    await expect(page.locator(marker)).toHaveCount(1);
+    await page.locator("main").evaluate(main => {
+      const wrapper = document.createElement("section");
+      wrapper.setAttribute("data-testid", "sidebar-wrapper");
+      const sidebar = document.createElement("aside");
+      const meter = document.querySelector("#meter").cloneNode(true);
+      meter.removeAttribute("id");
+      meter.removeAttribute("aria-label");
+      meter.setAttribute("data-testid", "nested-meter");
+      sidebar.append(meter);
+      wrapper.append(sidebar);
+      main.append(wrapper);
+    });
+    const meter = page.getByTestId("nested-meter");
+    const style = page.locator("[data-chatgpt-desktop-usage-style]");
+    await expect(page.locator(marker)).toHaveCount(2);
+    await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
+    const before = await style.textContent();
+    const nativeMarkup = await meter.evaluate(el => el.outerHTML);
+    const bounds = await meter.boundingBox();
+    await page.getByTestId("sidebar-wrapper").evaluate(wrapper => {
+      const decoy = document.createElement("section");
+      decoy.id = "ancestor-decoy";
+      decoy.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden";
+      decoy.innerHTML = '<div><button><svg width="14" height="14"><path d="M0 0h14v14z"></path></svg></button></div>';
+      wrapper.before(decoy);
+    });
+    await expect.poll(() => style.textContent()).not.toBe(before);
+    await expect(meter.locator("svg").first()).toHaveCSS("visibility", "hidden");
+    await expect(page.locator("#ancestor-decoy svg")).toHaveCSS("visibility", "visible");
+    expect(await meter.boundingBox()).toEqual(bounds);
+    expect(await meter.evaluate(el => el.outerHTML)).toBe(nativeMarkup);
+    const runs = await page.evaluate(() => window.__chatgptDesktopSidebarUsage.runs);
+    await page.locator("main #thread").evaluate(el => { for (let i = 0; i < 50; i++) el.append(document.createElement("span")); });
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.__chatgptDesktopSidebarUsage.runs)).toBe(runs);
   });
 });
 

@@ -42,8 +42,6 @@
     return `${selectors.map(selector => `${selector} svg`).join(", ")} { visibility: hidden !important; }
 ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::before`, `${selector} *::after`]).join(", ")} { animation: none !important; transition: none !important; }`;
   }
-  const structuralStyle = suppressionStyle([meterSelector]);
-  meterStyle.textContent = structuralStyle;
   meterStyle.disabled = true;
   document.documentElement.appendChild(meterStyle);
 
@@ -91,8 +89,10 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
   // A stylesheet-wide descendant :has() interacts with conversation-header styles, making
   // unrelated streaming mutations restyle long transcripts. Resolve the same targets here,
   // then use their existing attributes without touching the site's markup. Ambiguous or
-  // unnamed meters keep the structural rule, including description-free ring fallbacks.
+  // unnamed meters use exact ancestry: SVG attribute changes can leave :has() visibility stale.
+  const positionalParents = new Map();
   function updateSuppressionStyle() {
+    positionalParents.clear();
     const meters = new Set(document.querySelectorAll(meterSelector));
     const selectors = new Set();
     for (const meter of meters) {
@@ -110,12 +110,19 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
         }
       }
       if (!selector) {
-        if (meterStyle.textContent !== structuralStyle) meterStyle.textContent = structuralStyle;
-        return;
+        const ancestry = [];
+        for (let node = meter; node.parentElement; node = node.parentElement) {
+          const parent = node.parentElement;
+          const index = [...parent.children].indexOf(node) + 1;
+          if (!positionalParents.has(parent)) positionalParents.set(parent, new Map());
+          positionalParents.get(parent).set(node, index);
+          ancestry.unshift(`${CSS.escape(node.localName)}:nth-child(${index})${node.matches(SIDEBAR) ? `:is(${SIDEBAR})` : ""}`);
+        }
+        selector = `:root > ${ancestry.join(" > ")}`;
       }
       selectors.add(selector);
     }
-    const style = selectors.size ? suppressionStyle([...selectors]) : structuralStyle;
+    const style = selectors.size ? suppressionStyle([...selectors]) : "";
     if (meterStyle.textContent !== style) meterStyle.textContent = style;
   }
 
@@ -201,6 +208,7 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
     for (const meter of [...labels.keys()]) if (!active.has(meter) || !meter.isConnected) remove(meter);
     const hide = labels.size > 0;
     if (hide) updateSuppressionStyle();
+    else positionalParents.clear();
     if (meterStyle.disabled === hide) meterStyle.disabled = !hide;
   }
 
@@ -224,6 +232,15 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
           schedule(); return;
         }
         continue;
+      }
+      // An unnamed sidebar can sit inside main. Only changes to its actual positional
+      // dependencies need a refresh; unrelated conversation mutations still do no work.
+      const dependencies = positionalParents.get(target);
+      if (dependencies && nodes.some(node => node instanceof Element)) {
+        const children = [...target.children];
+        if ([...dependencies].some(([node, index]) => node.parentElement !== target || children.indexOf(node) + 1 !== index)) {
+          schedule(); return;
+        }
       }
       if (!(target instanceof Element) || target.closest(SIDEBAR) || !target.closest("main")) {
         // Link hints are ours, not a change to the site's sidebar or usage state.
@@ -257,6 +274,7 @@ ${selectors.flatMap(selector => [selector, `${selector} *`, `${selector} *::befo
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("focus", schedule);
       if (frame !== null) cancelAnimationFrame(frame);
+      positionalParents.clear();
       for (const meter of [...labels.keys()]) remove(meter);
       layer.remove();
       meterStyle.remove();

@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Reduced streaming and scrolling stalls in long conversations when the sidebar usage percentage is visible alongside the example custom stylesheet. Existing custom styles do not need to be replaced.
 - Vimium leaves unchanged hint labels alone, and opening or closing hints no longer causes unnecessary sidebar usage refreshes.
+- Usage-meter styling now follows ring changes instead of leaving the site's icons permanently hidden.
 
 ## [1.9.0] - 2026-11-29
 
