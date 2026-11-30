@@ -74,6 +74,23 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
+test("automatic workflows start only for release-tag pushes", () => {
+  for (const name of [".github/workflows/test.yml", ".github/workflows/release.yml"]) {
+    const triggers = read(name).match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
+    assert.equal(triggers?.trimEnd(), '  push:\n    tags:\n      - "v*"', name);
+  }
+});
+
+test("release publication remains gated by the complete test suite and build", () => {
+  const workflow = read(".github/workflows/release.yml");
+  const testJob = workflow.match(/^  test:\n([\s\S]*?)(?=^  build:)/m)?.[1];
+  assert.ok(testJob);
+  assert.match(testJob, /^        run: npm test$/m);
+  assert.equal(require("../../package.json").scripts.test, "npm run test:unit && npm run test:integration && npm run test:live");
+  assert.match(workflow, /^  build:\n    needs: test$/m);
+  assert.match(workflow, /^  publish:\n    needs: build$/m);
+});
+
 test("trusted-runner routing recognizes only approved pushes in the new repository", () => {
   const expression = read(".github/workflows/test.yml").match(/runs-on: \$\{\{ fromJSON\((.*)\) \}\}/)?.[1];
   assert.ok(expression);
