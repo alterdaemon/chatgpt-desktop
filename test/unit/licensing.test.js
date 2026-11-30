@@ -19,7 +19,7 @@ test("source license retains complete Apache terms and the original MIT notice",
 Copyright (c) 2026 alter.daemon (specArchitect)
 https://github.com/alterdaemon
 
-Source contributions by alter.daemon from v1.3.1 onward are licensed
+Source contributions by alter.daemon from v1.1.0 onward are licensed
 under the Apache License, Version 2.0.
 
 Legal documents:
