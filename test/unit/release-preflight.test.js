@@ -108,12 +108,25 @@ for (const ready of [true, false]) test(`display probe uses isolated data and cl
   assert(stopped); assert(!fs.existsSync(path.dirname(environment.XDG_CONFIG_HOME)));
 });
 
-test("tag preparation calls the shared check before linking prepared dependencies", () => {
+test("hosted preparation installs locked dependencies before the shared check without linking local dependencies", () => {
   const script = fs.readFileSync(path.join(root, "scripts/prepare-release-env.sh"), "utf8");
-  const check = script.indexOf("release-preflight.cjs"), link = script.indexOf("ln -s");
-  assert(check >= 0 && link >= 0, "both preflight and dependency linking must exist");
-  assert(check < link);
-  assert.doesNotMatch(script, /npm test|npm run|--no-sandbox/);
+  const check = script.indexOf("release-preflight.cjs"), install = script.indexOf("npm ci --ignore-scripts");
+  assert(check >= 0 && install >= 0 && install < check);
+  assert.doesNotMatch(script, /ln -s|SPECSHELL_NODE_MODULES|SPECSHELL_LIVE_PROFILE|npm test|--no-sandbox/);
+});
+
+test("hosted Ubuntu 24.04 supports test preflight without installing or requiring Flatpak SDKs", t => {
+  const input = fixture(t);
+  const result = checkEnvironment({ ...input, stage: "test", operatingSystem: 'ID=ubuntu\nVERSION_ID="24.04"\n' });
+  assert.equal(result.stage, "test");
+  assert(!input.calls.some(([command]) => command === "flatpak" || command === "flatpak-builder"));
+});
+
+test("unsupported hosted OS versions and unknown preflight stages are rejected", t => {
+  const input = fixture(t);
+  assert.throws(() => checkEnvironment({ ...input, operatingSystem: 'ID=ubuntu\nVERSION_ID="22.04"\n' }), /Ubuntu 24\.04/);
+  assert.throws(() => checkEnvironment({ ...input, stage: "other" }), /stage/);
+  assert.equal(input.calls.length, 0);
 });
 
 test("the renderer probe starts under Electron's default-app loader", () => {

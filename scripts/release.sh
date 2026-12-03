@@ -30,14 +30,12 @@ assert not git('ls-remote', 'origin', 'refs/tags/' + tag), 'Release tag already 
 local = git('tag', '--list', tag)
 if local:
     assert git('rev-parse', tag + '^{}') == sha, 'Existing local tag differs'
-runners = json.loads(gh('api', f'repos/{repo}/actions/runners'))['runners']
-assert sum(r['status'] == 'online' and not r['busy'] and any(label['name'] == 'specshell-release' for label in r['labels']) for r in runners) >= 2, 'Prepare the two guarded one-job runners before pushing the tag'
 branch = git('branch', '--show-current')
 assert branch == json.loads(gh('repo', 'view', repo, '--json', 'defaultBranchRef'))['defaultBranchRef']['name']
-git('push', 'origin', branch)
+git('push', '--no-follow-tags', 'origin', branch)
 if not local:
     git('tag', tag, sha)
-git('push', 'origin', 'refs/tags/' + tag)
+git('push', '--no-follow-tags', 'origin', 'refs/tags/' + tag)
 run_id = None
 for _ in range(30):
     runs = json.loads(gh('run', 'list', '--repo', repo, '--workflow', 'release.yml', '--commit', sha,

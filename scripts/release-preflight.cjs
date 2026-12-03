@@ -1,4 +1,4 @@
-// One offline readiness check, shared by local runner preparation and tag jobs.
+// Offline readiness checks for local development and disposable hosted tag jobs.
 if (process.type === "renderer") {
   require("electron").ipcRenderer.send("release-preflight-ready", {
     sandboxed: process.sandboxed === true, isolated: process.contextIsolated === true,
@@ -17,9 +17,12 @@ if (process.type === "renderer") {
     return result.stdout.trim();
   }
 
-  function checkEnvironment({ directory = root, dependencies = process.env.SPECSHELL_NODE_MODULES || path.join(directory, "node_modules"),
+  function checkEnvironment({ directory = root, dependencies = path.join(directory, "node_modules"), stage = "build",
     nodeVersion = process.versions.node, operatingSystem = fs.readFileSync("/etc/os-release", "utf8"), run = execute } = {}) {
-    assert.match(operatingSystem, /^ID="?debian"?$/m, "Release preflight requires the prepared Debian environment");
+    assert(["test", "build"].includes(stage), "Preflight stage must be test or build");
+    const debian = /^ID="?debian"?$/m.test(operatingSystem);
+    const hostedUbuntu = /^ID="?ubuntu"?$/m.test(operatingSystem) && /^VERSION_ID="?24\.04"?$/m.test(operatingSystem);
+    assert(debian || hostedUbuntu, "Release preflight requires local Debian or hosted Ubuntu 24.04");
     assert.equal(nodeVersion, fs.readFileSync(path.join(directory, ".node-version"), "utf8").trim(), "Node version differs from .node-version");
     const read = name => fs.readFileSync(path.join(directory, name));
     assert(read("package-lock.json").equals(fs.readFileSync(path.join(dependencies, "..", "package-lock.json"))), "Prepared dependency lockfile differs from the release checkout");
@@ -31,6 +34,8 @@ if (process.type === "renderer") {
     }
     for (const tool of ["xvfb-run", "xdotool", "dbus-send"]) run("bash", ["-c", `command -v ${tool}`]);
     run("dbus-send", ["--system", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.GetId"]);
+    const versions = { node: nodeVersion, npm: run("npm", ["--version"]), stage };
+    if (stage === "test") return versions;
     const manifest = read("packaging/flatpak/release/io.github.specarchitect.specshell.yml").toString();
     const architecture = run("flatpak", ["--default-arch"]);
     assert.equal(architecture, "x86_64", "Release preflight supports the project's x64 packages");
@@ -46,11 +51,10 @@ if (process.type === "renderer") {
       });
       assert(installed, `Missing Flatpak prerequisite: ${name}/${architecture}/${version}${scopes.length === 1 ? " (user installation required)" : ""}`);
     }
-    return { node: nodeVersion, npm: run("npm", ["--version"]), flatpak: run("flatpak", ["--version"]),
-      flatpakBuilder: run("flatpak-builder", ["--version"]), runtimeBranch: branch };
+    return { ...versions, flatpak: run("flatpak", ["--version"]), flatpakBuilder: run("flatpak-builder", ["--version"]), runtimeBranch: branch };
   }
 
-  async function checkDisplay({ directory = root, dependencies = process.env.SPECSHELL_NODE_MODULES || path.join(directory, "node_modules"),
+  async function checkDisplay({ directory = root, dependencies = path.join(directory, "node_modules"),
     launch = spawn, stop = stopChild } = {}) {
     const internal = path.resolve(directory, "../internal"); fs.mkdirSync(internal, { recursive: true });
     const work = fs.mkdtempSync(path.join(internal, "release-preflight-")); fs.chmodSync(work, 0o700);
@@ -118,8 +122,8 @@ if (process.type === "renderer") {
   if (require.main === module || (process.versions.electron && path.resolve(process.argv[1] || "") === __filename)) {
     if (process.versions.electron) probeRenderer();
     else (async () => {
-      assert.equal(process.argv.length, 2, "Release preflight accepts no options");
-      const versions = checkEnvironment();
+      assert(process.argv.length === 2 || process.argv.length === 3, "Usage: release-preflight.cjs [test|build]");
+      const versions = checkEnvironment({ stage: process.argv[2] || "build" });
       await checkDisplay();
       console.log(`Release preflight passed: ${JSON.stringify(versions)}; D-Bus/display/sandbox ready`);
     })().catch(error => { console.error(error.message); process.exitCode = 1; });

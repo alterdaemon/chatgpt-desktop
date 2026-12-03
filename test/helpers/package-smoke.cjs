@@ -124,6 +124,35 @@ function packageEntrypoint(kind, payload, pkg) {
     environment: kind === "appimage" ? { APPDIR: payload } : {} };
 }
 
+function prepareCiSandbox(directory, payload, { environment = process.env, run = execute, lstat = fs.lstatSync } = {}) {
+  if (environment.GITHUB_ACTIONS !== "true") return false;
+  assert.equal(environment.RUNNER_ENVIRONMENT, "github-hosted", "Sandbox preparation is restricted to GitHub-hosted runners");
+  const owned = path.resolve(directory), helper = path.resolve(payload, "chrome-sandbox");
+  const relative = path.relative(owned, helper);
+  assert(relative && !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`),
+    "sandbox helper must be confined to invocation-owned files");
+  const rootStat = lstat(owned);
+  assert(rootStat.isDirectory() && rootStat.uid === process.getuid() && !(rootStat.mode & 0o077),
+    "sandbox root must be a private invocation-owned directory");
+  let current = owned;
+  for (const component of relative.split(path.sep)) {
+    current = path.join(current, component);
+    const stat = lstat(current);
+    assert(current === helper ? stat.isFile() && stat.nlink === 1 : stat.isDirectory(),
+      "sandbox path must contain only directories and a regular single-link helper");
+    assert(stat.uid === process.getuid() && !(stat.mode & 0o022), "sandbox path must be owned and not group/world writable");
+  }
+  const canonical = fs.realpathSync(helper);
+  assert(canonical.startsWith(fs.realpathSync(owned) + path.sep), "sandbox helper escapes invocation-owned files");
+  run("sudo", ["-n", "chown", "root:root", "--", canonical]);
+  run("sudo", ["-n", "chmod", "4755", "--", canonical]);
+  const secured = lstat(helper);
+  assert.equal(fs.realpathSync(helper), canonical, "sandbox helper path changed during setup");
+  assert(secured.isFile() && secured.nlink === 1 && secured.uid === 0 && secured.gid === 0 && (secured.mode & 0o7777) === 0o4755,
+    "hosted sandbox helper must be root-owned with mode 4755");
+  return true;
+}
+
 async function until(predicate, child, label, signal, timeout = 30000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -382,5 +411,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { EXPECTED_SHORTCUTS, artifactName, discoverRuntime, inspectArtifact, manifestValue, removeRuntime,
+module.exports = { EXPECTED_SHORTCUTS, artifactName, discoverRuntime, inspectArtifact, manifestValue, prepareCiSandbox, removeRuntime,
   packageEntrypoint, packageNames, runSmoke, runtimeInstallation, settingsPath, stopChild, verifyAppImageLauncher, verifyDefaults };

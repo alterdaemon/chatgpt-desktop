@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
-const { artifactName, discoverRuntime, inspectArtifact, manifestValue, packageEntrypoint, packageNames, removeRuntime, runSmoke,
+const { artifactName, discoverRuntime, inspectArtifact, manifestValue, packageEntrypoint, packageNames, prepareCiSandbox, removeRuntime, runSmoke,
   runtimeInstallation, settingsPath, stopChild, verifyAppImageLauncher, verifyDefaults } = require("../helpers/package-smoke.cjs");
 
 const root = path.resolve(__dirname, "../..");
@@ -16,6 +16,71 @@ function temporary(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
+
+const hosted = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" };
+
+test("sandbox preparation never modifies local files or accepts self-hosted Actions", () => {
+  const fail = () => assert.fail("must not inspect or modify local sandbox files");
+  for (const environment of [{}, { CI: "true" }, { GITHUB_ACTIONS: "false" }]) {
+    assert.equal(prepareCiSandbox("/foreign", "/foreign/app", { environment, run: fail, lstat: fail }), false);
+  }
+  for (const RUNNER_ENVIRONMENT of ["self-hosted", undefined]) {
+    assert.throws(() => prepareCiSandbox("/foreign", "/foreign/app", {
+      environment: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT }, run: fail, lstat: fail,
+    }), /GitHub-hosted/);
+  }
+});
+
+test("hosted sandbox preparation confines sudo to a private regular helper and verifies exact root ownership/mode", t => {
+  const directory = temporary(t), payload = path.join(directory, "payload"), helper = path.join(payload, "chrome-sandbox");
+  fs.mkdirSync(payload, { mode: 0o755 }); fs.writeFileSync(helper, "sandbox helper", { mode: 0o755 });
+  const calls = []; let prepared = false;
+  const options = { environment: hosted, run: (command, args) => {
+    calls.push([command, args]); if (args.includes("chmod")) prepared = true;
+  }, lstat: filename => {
+    const stat = fs.lstatSync(filename);
+    return filename === helper && prepared ? Object.assign(stat, { uid: 0, gid: 0, mode: 0o104755 }) : stat;
+  } };
+  assert.equal(prepareCiSandbox(directory, payload, options), true);
+  assert.deepEqual(calls, [
+    ["sudo", ["-n", "chown", "root:root", "--", fs.realpathSync(helper)]],
+    ["sudo", ["-n", "chmod", "4755", "--", fs.realpathSync(helper)]],
+  ]);
+  prepared = false;
+  assert.throws(() => prepareCiSandbox(directory, payload, { ...options, lstat: filename => {
+    const stat = options.lstat(filename); if (filename === helper && prepared) stat.mode = 0o100755; return stat;
+  } }), /mode 4755/);
+});
+
+test("hosted sandbox preparation rejects outside paths, symlinks, hardlinks and foreign ownership before sudo", t => {
+  const directory = temporary(t), payload = path.join(directory, "payload"), helper = path.join(payload, "chrome-sandbox");
+  const foreign = temporary(t), other = path.join(foreign, "chrome-sandbox");
+  fs.mkdirSync(payload, { mode: 0o755 }); fs.writeFileSync(other, "foreign sandbox");
+  const options = { environment: hosted, run: () => assert.fail("unsafe sudo call") };
+  assert.throws(() => prepareCiSandbox(directory, foreign, options), /confined/);
+  fs.symlinkSync(foreign, path.join(directory, "linked"));
+  assert.throws(() => prepareCiSandbox(directory, path.join(directory, "linked"), options), /only directories/);
+  fs.symlinkSync(other, helper);
+  assert.throws(() => prepareCiSandbox(directory, payload, options), /regular single-link/);
+  fs.unlinkSync(helper); fs.linkSync(other, helper);
+  assert.throws(() => prepareCiSandbox(directory, payload, options), /regular single-link/);
+  fs.unlinkSync(helper); fs.writeFileSync(helper, "owned sandbox", { mode: 0o755 });
+  assert.throws(() => prepareCiSandbox(directory, payload, { ...options, lstat: filename => {
+    const stat = fs.lstatSync(filename); if (filename === helper) stat.uid = process.getuid() + 1; return stat;
+  } }), /must be owned/);
+  fs.chmodSync(directory, 0o755);
+  assert.throws(() => prepareCiSandbox(directory, payload, options), /private invocation-owned/);
+});
+
+test("failed hosted sandbox ownership setup stops without chmod or an unsandboxed fallback", t => {
+  const directory = temporary(t), payload = path.join(directory, "payload"); fs.mkdirSync(payload, { mode: 0o755 });
+  fs.writeFileSync(path.join(payload, "chrome-sandbox"), "sandbox", { mode: 0o755 });
+  const calls = [];
+  assert.throws(() => prepareCiSandbox(directory, payload, { environment: hosted, run: (command, args) => {
+    calls.push([command, args]); throw Error("sudo denied");
+  } }), /sudo denied/);
+  assert.equal(calls.length, 1); assert(calls[0][1].includes("chown"));
+});
 
 test("importing the smoke helper does not launch tools, make scratch files or print reports", () => {
   const script = `

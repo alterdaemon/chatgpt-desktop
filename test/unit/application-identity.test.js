@@ -74,29 +74,50 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
-test("one release workflow starts only for release-tag pushes", () => {
+test("the temporary main smoke cannot start release builds or publication", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/test.yml")), false);
   const workflow = read(".github/workflows/release.yml");
   const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
-  assert.equal(triggers.trim(), 'push:\n    tags:\n      - "v*"');
-  assert.doesNotMatch(triggers, /workflow_dispatch|pull_request|workflow_run|branches/);
+  assert.equal(triggers.trim(), 'push:\n    # One operator-authorized hosted smoke; removed after this run.\n    branches:\n      - main\n    tags:\n      - "v*"');
+  assert.doesNotMatch(triggers, /workflow_dispatch|pull_request|workflow_run/);
+  assert.match(workflow, /^    if: github\.repository == 'specArchitect\/specShell' && \(startsWith\(github\.ref, 'refs\/tags\/v'\) \|\| github\.ref == 'refs\/heads\/main'\)$/m);
+  assert.match(workflow, /^  build:\n    needs: test\n    if: startsWith\(github\.ref, 'refs\/tags\/v'\)$/m);
+  assert.match(workflow, /^  publish:\n    needs: build\n    if: startsWith\(github\.ref, 'refs\/tags\/v'\)$/m);
   assert.match(workflow, /^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m);
 });
 
-test("one test-to-build-to-publish workflow performs release acceptance once", () => {
+test("one test-to-build-to-publish workflow uses quick smoke checks without replaying local suites", () => {
   const workflow = read(".github/workflows/release.yml");
   const command = read("scripts/release.sh");
   assert.deepEqual([...workflow.slice(workflow.indexOf("jobs:")).matchAll(/^  (\w+):$/gm)].map(match => match[1]), ["test", "build", "publish"]);
   assert.equal(require("../../package.json").scripts.test, "npm run test:unit && npm run test:integration && npm run test:live");
-  for (const entry of ["npm test", "npm run build:linux", "npm run build:flatpak:release", "npm run test:packages"]) {
+  for (const entry of ["npm run test:unit", "npm run build:linux", "npm run build:flatpak:release"]) {
     assert.equal(workflow.split(`run: ${entry}\n`).length - 1, 1);
   }
   assert.match(workflow, /^  build:\n    needs: test$/m);
   assert.match(workflow, /^  publish:\n    needs: build$/m);
-  assert.doesNotMatch(workflow, /npm ci|install-electron|setup-node|apt-get|npm run validate:flatpak:release/);
-  assert.doesNotMatch(command, /npm test|npm run|install-electron|workflow.*run|registration-token/);
+  assert.match(workflow, /run: npm run test:integration -- test\/integration\/app\.electron\.spec\.js --grep "uses the isolated fixture while retaining the production window security model"/);
+  assert.doesNotMatch(workflow, /run: npm test\s*$|npm run test:live|npm run test:packages|run: npm run test:integration\s*$|CHATGPT_TEST_|SPECSHELL_LIVE_PROFILE|secrets\.|npm run validate:flatpak:release/m);
+  assert.doesNotMatch(command, /npm test|npm run|install-electron|workflow.*run|registration-token|actions\/runners/);
   assert.match(command, /'--event', 'push'/);
   for (const match of workflow.matchAll(/uses: ([^\s]+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);
+});
+
+test("every release job is GitHub-hosted and has no maintainer-resource or local-runner dependency", () => {
+  const workflow = read(".github/workflows/release.yml");
+  assert.deepEqual([...workflow.matchAll(/^    runs-on: (.+)$/gm)].map(match => match[1]), ["ubuntu-24.04", "ubuntu-24.04", "ubuntu-24.04"]);
+  for (const filename of [".github/workflows/release.yml", "scripts/prepare-release-env.sh", "scripts/release-preflight.cjs", "scripts/release.sh"]) {
+    assert.doesNotMatch(read(filename), /self-hosted|specshell-release|SPECSHELL_NODE_MODULES|SPECSHELL_PREVIOUS_TAG|host\.containers\.internal|podman|runner-control|registration-token|actions\/runners/, filename);
+  }
+  assert.equal((workflow.match(/node-version-file: \.node-version/g) || []).length, 2);
+  assert.match(workflow, /prepare-release-env\.sh test/);
+  assert.match(workflow, /prepare-release-env\.sh build/);
+});
+
+test("account-bound specs stay in the local live project, including newly added live-prefixed specs", () => {
+  const config = require("../../playwright.config.js");
+  assert.equal(config.projects.find(project => project.name === "integration").testIgnore, "**/live-*.spec.js");
+  assert.equal(config.projects.find(project => project.name === "live").testMatch, "**/live-*.spec.js");
 });
 
 test("the write-enabled publisher receives only source identity and data, never account credentials or repository code", () => {

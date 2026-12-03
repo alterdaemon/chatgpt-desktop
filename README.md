@@ -298,17 +298,23 @@ npm test
 - `npm run test:integration` launches the sandboxed Electron app against a local fixture page and needs no account. It covers custom CSS and user-script injection, application menu actions, zoom limits, spellcheck, settings persistence and recovery from a damaged settings file, the Vimium-style navigation keys and link hint modes, and the renderer security boundaries.
 - `npm run test:live` signs in to ChatGPT and checks a real assistant reply. It needs an account and network access.
 
+Account-dependent tests must be named `live-*.spec.js`. The live project selects `**/live-*.spec.js`, and the integration project excludes it, keeping new account tests out of hosted CI. Local `npm test` still runs all three suites.
+
 After building all three Linux packages, `npm run test:packages` checks their launchers, bundled sources, security and shortcut defaults without an account. It needs `xvfb-run`, `xdotool` and the Flatpak prerequisites above; its temporary profiles and private Flatpak installation are cleaned automatically. Set `PACKAGE_DIRECTORY` to check packages outside `dist/`.
+
+Required local unit, fixture, live and package-flow checks remain mandatory. Packaging or launcher changes require affected complete local package checks; reuse valid unaffected results rather than rebuilding or relaunching unchanged packages just to publish. GitHub's quick checks do not replace broad local acceptance.
 
 `npm run build:checksums` independently generates a `.sha256` sidecar for each built package without GitHub access. Each sidecar uses the complete package filename followed by `.sha256`. In CI, manifest generation writes the sidecars in the same hash pass instead of running this command separately.
 
-All required local implementation checks must pass before a direct operator release order authorizes the tag push that starts **Release**, with three sequential jobs: `test -> build -> publish`. Reuse valid unaffected local results; do not skip implementation tests. Actions records actual tests, builds and package checks in the same prepared Debian container, without an extra local full release rehearsal or second hosted test/build round. The separate Tests and Build badges both report this required workflow's push-event status, not individual-job status: green requires both real jobs and publication verification to pass. Old publication-only manual runs do not count. Implementation commits, branch pushes, pull requests and manual dispatches do not start release jobs.
+All required local implementation checks, including applicable live ChatGPT checks, must pass before a direct operator release order authorizes the `v*` tag push starting **Release**: `test -> build -> publish`. Reuse valid unaffected local results; do not skip missing or invalidated checks. All three Actions jobs run on GitHub-hosted Ubuntu 24.04; no self-hosted runners are used.
 
-Playwright's test runner and CLI are installed through `@playwright/test`; use `npx playwright test --debug` for interactive diagnosis rather than a separate `playwright-cli` package.
+Hosted tests run the existing fast unit suite and one account-free fixture smoke, not full fixture coverage or live checks. Both badges report the release workflow's push-event status: quick tests, builds, artifact metadata checks and publication verification, not individual-job status or broad local acceptance. CI does not launch-test packages. Old publication-only runs do not count. Branch pushes, pull requests and manual dispatches start no release jobs.
 
-The live check reads `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD` from the environment. It signs in once in a separate Electron run and stores the session in an ignored profile directory, so later runs reuse that session and skip the sign-in. Each passing run sends one short prompt to the configured account, which leaves a conversation in that account's history. For development without an account, run `npm run test:unit && npm run test:integration`; release acceptance still requires the live suite.
+Playwright's test runner and CLI are installed through `@playwright/test`. Fixture-backed checks can use `npx playwright test --project=integration --debug` for interactive diagnosis; real-site live checks remain debugger-free.
 
-The optional `CHATGPT_TEST_SESSION_COOKIES` input can bootstrap isolated test sessions using unexpired first-party authentication and device-context cookies, never Cloudflare challenge or analytics cookies. It does not replace the real prompt-and-reply check. Never commit or log session material. The test job reuses the retained authenticated profile; the isolated hosted publisher needs no ChatGPT credentials or session secret.
+Live checks run locally only. They read `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD`, sign in once in a separate Electron run and retain an ignored profile for later runs. Each passing run sends one short prompt, leaving a conversation in the account's history. Without an account, run `npm run test:unit && npm run test:integration`; applicable application changes and release acceptance still require local live checks.
+
+The optional local `CHATGPT_TEST_SESSION_COOKIES` input can bootstrap isolated sessions using unexpired first-party authentication and device-context cookies, never Cloudflare challenge or analytics cookies. It does not replace the real prompt-and-reply check. Never commit or log session material. No Actions job receives ChatGPT credentials, cookies, profiles or session secrets.
 
 ## Build Linux packages
 
@@ -381,22 +387,31 @@ Flatpak-specific behavior notes:
 
 Complete all required relevant local implementation checks, reuse valid unaffected results, and review and commit the frozen candidate. Only a direct operator release order authorizes pushing the `v*` tag that starts **Release** (`.github/workflows/release.yml`), with three sequential jobs:
 
-1. **`test`** runs `npm test` once, including unit, fixture and debugger-free live ChatGPT checks.
+1. **`test`** reuses the existing fast, account-free unit suite and one fixture smoke, without a custom test project or npm wrapper. This is not full local coverage:
+
+```bash
+npm run test:unit
+npm run test:integration -- test/integration/app.electron.spec.js --grep "uses the isolated fixture while retaining the production window security model"
+```
+
 2. **`build`** requires passing tests, then runs the following once and generates the release manifest and checksum sidecars in one hash pass:
 
 ```bash
 npm run build:linux
 npm run build:flatpak:release
-npm run test:packages
 ```
+
+CI runs no additional fixture/project coverage, live checks or `npm run test:packages`. Preflight checks required tools and sandbox/display readiness; metadata verifies artifact names, sizes and hashes. These checks do not prove packaged application flows. Required broad local acceptance must already pass, with valid unaffected results reused.
 
 3. **`publish`** requires the build, downloads its artifact containing the three packages, three checksum sidecars and manifest, and independently verifies tagged source, complete notes, checksums and API asset sizes/digests before publishing those exact checked bytes as stable/latest. This hosted job treats the artifact as data and executes no repository/build-supplied code with write credentials.
 
-The Flatpak build includes its matching validation; CI does not separately invoke `npm run build:checksums`. Test and build run on two guarded one-job runners in the same prepared Debian environment, reusing matching dependencies; test reuses the retained live profile. Isolated checkouts keep existing published package files untouched. Avoid an extra local full release rehearsal immediately before CI, not required local implementation tests or actual GitHub tests. There is no duplicate hosted test/build round or second workflow. Retry only failed or invalidated work with authorization.
+Every job uses GitHub-hosted `ubuntu-24.04`. Test and build use separate clean VMs with pinned checkout/setup-node actions, the exact `.node-version`, npm download caching and fresh locked dependency installs. They share no local dependencies, account profiles or services. Test preparation needs native GUI/display/sandbox prerequisites, not Flatpak SDKs; build additionally installs the release manifest's Flatpak Platform/SDK/user BaseApp.
 
-Once required local implementation checks pass and the guarded runners are prepared, the operator's direct release order permits running `scripts/release.sh` locally to push the release tag and watch this workflow. The command does not run tests/builds, upload packages, use `BUILD_EXEC` or dispatch another workflow. Personal GitHub CLI authorization stays in the local system keyring, never the build container.
+The Flatpak build includes its matching validation; CI does not separately invoke `npm run build:checksums`. Isolated hosted checkouts leave existing published packages untouched. Do not add an extra local full release rehearsal or second workflow; this does not waive required local implementation checks. Retry only failed or invalidated work with authorization, never automatically.
 
-A shared offline preflight runs before runner registration/tag publication and in each test/build checkout. It checks the pinned Node version, prepared dependencies, Flatpak prerequisites, system D-Bus and an isolated sandboxed Electron display, then reports tool versions. It neither repeats the suites nor contacts the signed-in account; failures stop before release execution rather than triggering automatic repairs or retries.
+After required local checks pass, the operator's direct release order permits running `scripts/release.sh` locally to push the approved branch/tag and watch this workflow. No local runner setup is needed or permitted. The command does not run tests/builds, upload packages, use `BUILD_EXEC` or dispatch another workflow. Personal GitHub CLI authorization stays in the local system keyring; Actions uses ephemeral job tokens only.
+
+Hosted `scripts/prepare-release-env.sh test` or `build` guards the hosted environment and release tag/SHA before provisioning, then runs `npm ci --ignore-scripts` and `npx install-electron --no`. Shared offline preflight checks exact Node, installed dependencies, system D-Bus, display and renderer sandbox; only build requires Flatpak prerequisites. It contacts no ChatGPT account and runs no suites/builds. Local checks keep their existing Linux environment.
 
 Notes contain the complete tagged changelog entry with its version/date, a link to the tagged full changelog and a Full Changelog comparison with the preceding published stable tag. Packages are:
 
@@ -405,7 +420,9 @@ Notes contain the complete tagged changelog entry with its version/date, a link 
 - `.flatpak` bundle for Flatpak-capable Linux desktops
 - one `<complete-package-filename>.sha256` sidecar per package
 
-Ordinary release tags are immutable. Conflicting release data fails rather than being replaced, and failures are not automatically retried. For the separately authorized `v2.1.2` workflow/test-only correction, the publish job only verifies the existing stable release and unchanged application/build sources: it does not replace assets or republish. Verification-build bytes can differ despite unchanged sources; the original six uploaded assets stay unchanged, while moving the tag changes GitHub-generated source archives. No release workflow runs on `main`, another branch, a pull request or manual dispatch. The paused Flathub track remains separate.
+Ordinary release tags are immutable. Conflicting release data fails rather than being replaced, and failures are not automatically retried. For an existing stable release, the publisher verifies preserved assets and unchanged application/build sources read-only, without replacing assets or republishing; verification-build bytes can differ despite unchanged sources.
+
+Configuration changes do not authorize a release, tag/history changes or CI execution. The existing `v2.1.2` tag, release and uploaded assets remain unchanged. Actual hosted runtime verification requires a future explicit release order. No release workflow runs on `main`, another branch, a pull request or manual dispatch. The paused Flathub track remains separate.
 
 ## Issues
 
