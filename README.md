@@ -17,7 +17,7 @@ Keep the familiar ChatGPT experience. Add the Linux desktop controls that make i
 | 🛡️ **Sandboxed Flatpak** | No broad host or home-folder access by default—just the permissions needed to run the app. |
 | ⌨️ **Keyboard-first navigation** | Scroll with Vim-style keys, jump through long conversations, and follow links with lettered hints. |
 | 🪟 **Desktop control** | Keep ChatGPT close with tray controls and a configurable show/hide shortcut, where your desktop supports them. |
-| 🚀 **Quick chat actions** | Open Settings, toggle temporary chat, or use available Home/Codex controls—even while typing. |
+| 🚀 **Quick chat actions** | Open Settings, toggle temporary chat, or jump to Home, Codex, Projects and Schedule—even while typing. |
 | 🎨 **Your look, your workflow** | Add custom CSS and trusted scripts; save your preferred zoom and spellcheck settings. |
 | 📊 **Usage at a glance** | See the remaining percentage without hovering when ChatGPT provides its usage meter—no extra requests or idle polling. |
 | ⚡ **Optional Performance mode** | Try simpler output for heavy chats. Off by default; next launch only. Content and speed may differ. |
@@ -193,13 +193,17 @@ On Flatpak desktops, global shortcut registration depends on desktop portal supp
 
 ## Built-in Keyboard Navigation
 
+`Ctrl+N` opens and focuses another ChatGPT window with the same sign-in, storage and cache, preserving existing windows' drafts and views. Also available as **Application → New Window**.
+
 `Ctrl+,` (comma) opens ChatGPT Settings while the app window is focused, including while typing. The Application menu also provides **ChatGPT Settings**. This action is disabled on sign-in pages and is not a system-wide shortcut.
 
 - `Alt+Q`: activate the rail's actual Home button, not New Chat.
 - `Alt+X`: activate the sidebar's Codex button using its normal website action.
+- `Alt+P`: open Projects through the folder-shaped navigation button, not the expandable Projects heading.
+- `Alt+S`: open Schedule using its normal website action.
 - `Ctrl+T`: switch temporary chat on or off. From a non-chat view, return home and enable temporary chat. ChatGPT's own confirmations are preserved.
 
-These shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.
+These page-action shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. Home, Codex, Projects and Schedule work pinned or unpinned without changing pins or flashing a menu. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.
 
 When ChatGPT provides a sidebar usage indicator, its remaining percentage replaces the diamond without requiring hover, in the sidebar's own font. The original hover tooltip remains available; no extra requests are made and nothing runs while the page is idle.
 
