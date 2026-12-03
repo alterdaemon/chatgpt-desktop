@@ -41,7 +41,7 @@ test("current application resources contain only specShell-owned names", () => {
     "diagnostics/rendering/main.js", "diagnostics/rendering/preload.js", "diagnostics/rendering/build.js",
     "resources/examples/README.md", "resources/examples/styles/custom.css",
     "packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml",
-    "scripts/release-runner.sh", "scripts/release-metadata.cjs", ".github/workflows/release.yml",
+    "scripts/release.sh", "scripts/release-metadata.cjs", ".github/workflows/release.yml",
   ]) {
     assert.doesNotMatch(read(name), /chatgpt-desktop|chatgptDesktop|CHATGPT_DESKTOP|__chatgptRenderDiagnostics|ChatGPT Desktop|CHATGPT_TRUSTED_RUNNER|chatgpt-trusted-linux|chatgpt-release-/, name);
   }
@@ -74,46 +74,32 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
-test("one automatic release workflow starts only for release-tag pushes", () => {
+test("publication is explicitly dispatched without automatic tag or branch work", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/test.yml")), false);
   const workflow = read(".github/workflows/release.yml");
   const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
-  assert.equal(triggers?.trimEnd(), '  push:\n    tags:\n      - "v*"');
-  assert.match(workflow, /^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m);
+  assert.match(triggers, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(triggers, /^  (?:push|pull_request|workflow_run):/m);
+  assert.match(workflow, /^concurrency:\n  group: publish-\$\{\{ inputs\.tag \}\}\n  cancel-in-progress: false$/m);
 });
 
-test("release publication remains gated by the complete test suite and build", () => {
+test("publication uploads verified files without repeating local tests, builds or setup", () => {
   const workflow = read(".github/workflows/release.yml");
-  const testJob = workflow.match(/^  test:\n([\s\S]*?)(?=^  build:)/m)?.[1];
-  assert.ok(testJob);
-  assert.match(testJob, /^        run: npm test$/m);
+  const command = read("scripts/release.sh");
+  assert.deepEqual([...workflow.slice(workflow.indexOf("jobs:")).matchAll(/^  (\w+):$/gm)].map(match => match[1]), ["publish"]);
   assert.equal(require("../../package.json").scripts.test, "npm run test:unit && npm run test:integration && npm run test:live");
-  assert.match(workflow, /^  build:\n    needs: test$/m);
-  assert.match(workflow, /^  publish:\n    needs: build$/m);
-  assert.equal((workflow.match(/run: npm test$/gm) || []).length, 1);
-  const buildJob = workflow.slice(workflow.indexOf("  build:"), workflow.indexOf("  publish:"));
-  assert.match(buildJob, /run: npm run test:packages/);
-  assert(buildJob.indexOf("run: npm run test:packages") < buildJob.indexOf("Upload release artifacts"));
-  assert.doesNotMatch(buildJob, /secrets\./);
-  const publisher = workflow.slice(workflow.indexOf("  publish:"));
-  assert.doesNotMatch(publisher, /actions\/checkout|run: npm|run: node|generate_release_notes/);
-  assert.match(publisher, /'--verify-tag', '--draft'/);
-  for (const match of workflow.matchAll(/uses: ([^\s]+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);
+  assert.doesNotMatch(workflow, /\b(?:npm|npx|apt-get|xvfb|playwright|flatpak-builder)\b|\buses:/);
+  assert.doesNotMatch(command, /npm test|npm run|install-electron|registration-token|SPECSHELL_TRUSTED_RUNNER/);
+  assert.match(command, /exec node scripts\/release-metadata\.cjs/);
+  assert.match(command, /'--verify-tag', '--draft'/);
 });
 
-test("trusted-runner routing recognizes only release-tag pushes in the approved repository", () => {
-  const expression = read(".github/workflows/release.yml").match(/runs-on: \$\{\{ fromJSON\((.*)\) \}\}/)?.[1];
-  assert.ok(expression);
-  const github = { event_name: "push", repository: "specArchitect/specShell", ref: "refs/tags/v8.4.2" };
-  const route = (changes = {}, value = '["guarded"]') => JSON.parse(vm.runInNewContext(expression, {
-    github: { ...github, ...changes }, vars: { SPECSHELL_TRUSTED_RUNNER: value },
-    startsWith: (input, prefix) => input.startsWith(prefix),
-  }));
-  assert.deepEqual(route(), ["guarded"]);
-  assert.deepEqual(route({ ref: "refs/tags/v8.4.3" }), ["guarded"]);
-  for (const changes of [
-    { event_name: "pull_request" }, { repository: "other/specShell" },
-    { ref: "refs/heads/main" }, { ref: "refs/heads/other" },
-  ]) assert.deepEqual(route(changes), ["ubuntu-latest"]);
-  assert.deepEqual(route({}, ""), ["ubuntu-latest"]);
+test("the write-enabled publisher receives only source identity and data, never account credentials or repository code", () => {
+  const workflow = read(".github/workflows/release.yml");
+  assert.match(workflow, /contents: write/);
+  assert.match(workflow, /if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+  assert.match(workflow, /RELEASE_COMMIT: \$\{\{ inputs\.commit \}\}/);
+  assert.match(workflow, /RELEASE_MANIFEST: \$\{\{ inputs\.manifest \}\}/);
+  assert.doesNotMatch(workflow, /CHATGPT_TEST_|secrets\.|actions\/checkout|download-artifact/);
+  assert.match(read("scripts/release.sh"), /Secret Service keyring/);
 });

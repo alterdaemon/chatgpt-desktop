@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
 const { packageNames, inspectArtifact } = require("../test/helpers/package-smoke.cjs");
 
 function checksumContents(asset) {
@@ -69,19 +68,18 @@ async function main() {
     const output = path.join(directory, `${asset.name}.sha256`);
     const existing = fs.lstatSync(output, { throwIfNoEntry: false });
     assert(!existing || existing.isFile(), "Checksum output must be a regular file");
-    fs.writeFileSync(output, checksumContents(asset));
+    if (process.argv[2] === "--checksums") fs.writeFileSync(output, checksumContents(asset));
+    else assert.equal(fs.readFileSync(output, "utf8"), checksumContents(asset), "Generate matching checksums before publication");
   }
   if (process.argv[2] === "--checksums") {
     for (const asset of assets) console.log(`${asset.name}.sha256`);
     return;
   }
-  const repository = process.env.GITHUB_REPOSITORY || new URL(pkg.homepage).pathname.replace(/^\/|\/$/g, "");
-  const tag = `v${pkg.version}`;
-  assert.equal(process.env.GITHUB_REF_NAME || tag, tag, "Tag differs from package.json");
-  const releases = JSON.parse(execFileSync("gh", ["api", "--paginate", "--slurp", `repos/${repository}/releases`], { encoding: "utf8" })).flat();
-  const result = metadata({ pkg, lock: JSON.parse(read("package-lock.json")), changelog: read("CHANGELOG.md"),
-    metainfo: read(`packaging/flatpak/release/${pkg.build.appId}.metainfo.xml`), repository,
-    commit: process.env.GITHUB_SHA || process.env.RELEASE_SHA, previousTag: previousRelease(releases, tag), assets });
+  // GitHub stays in the caller's keyring-backed local process, never the build container.
+  const context = JSON.parse(fs.readFileSync(0, "utf8"));
+  const result = metadata({ pkg, lock: JSON.parse(read("package-lock.json")), changelog: context.changelog,
+    metainfo: read(`packaging/flatpak/release/${pkg.build.appId}.metainfo.xml`),
+    repository: context.repository, commit: context.commit, previousTag: context.previousTag, assets });
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 

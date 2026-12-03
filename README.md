@@ -4,7 +4,7 @@
 
 # specShell
 
-[![Tests and build](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/release.yml?label=tests%20%26%20build&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/release.yml) [![Latest release](https://img.shields.io/github/v/release/specArchitect/specShell?color=007ec6&labelColor=2c3e50)](https://github.com/specArchitect/specShell/releases/latest) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6?labelColor=2c3e50)](LICENSE) [![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?labelColor=2c3e50)](#install)
+[![Publication](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/release.yml?label=publication&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/release.yml) [![Latest release](https://img.shields.io/github/v/release/specArchitect/specShell?color=007ec6&labelColor=2c3e50)](https://github.com/specArchitect/specShell/releases/latest) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6?labelColor=2c3e50)](LICENSE) [![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?labelColor=2c3e50)](#install)
 
 **The lightweight Linux desktop app for ChatGPT.**
 
@@ -300,15 +300,15 @@ npm test
 
 After building all three Linux packages, `npm run test:packages` checks their launchers, bundled sources, security and shortcut defaults without an account. It needs `xvfb-run`, `xdotool` and the Flatpak prerequisites above; its temporary profiles and private Flatpak installation are cleaned automatically. Set `PACKAGE_DIRECTORY` to check packages outside `dist/`.
 
-`npm run build:checksums` generates a `.sha256` sidecar for each built package without GitHub access. The release pipeline generates and uploads these automatically.
+`npm run build:checksums` generates a `.sha256` sidecar for each built package without GitHub access. Each sidecar uses the complete package filename followed by `.sha256`; the release command uploads the existing files.
 
-Release tags run one pipeline: the complete suite, package builds and launch checks, then publication with the complete changelog entry. Branch pushes and pull requests do not start release jobs.
+Release acceptance runs locally: the complete suite, package builds and actual-package checks. Publication reuses those checked files; GitHub only verifies the uploads and publishes them. It never repeats tests or builds. Tag pushes, branch pushes and pull requests do not start release jobs.
 
 Playwright's test runner and CLI are installed through `@playwright/test`; use `npx playwright test --debug` for interactive diagnosis rather than a separate `playwright-cli` package.
 
-The live check reads `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD` from the environment. It signs in once in a separate Electron run and stores the session in an ignored profile directory, so later runs reuse that session and skip the sign-in. Each passing run sends one short prompt to the configured account, which leaves a conversation in that account's history. Skip this suite with `npm run test:unit && npm run test:integration` if you would rather not use a real account.
+The live check reads `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD` from the environment. It signs in once in a separate Electron run and stores the session in an ignored profile directory, so later runs reuse that session and skip the sign-in. Each passing run sends one short prompt to the configured account, which leaves a conversation in that account's history. For development without an account, run `npm run test:unit && npm run test:integration`; release acceptance still requires the live suite.
 
-CI can bootstrap an existing authenticated session with the encrypted `CHATGPT_TEST_SESSION_COOKIES` repository secret. It contains a JSON array of unexpired first-party ChatGPT authentication and device-context cookies, allowing the runner to reuse a trusted login when its network is challenged at the sign-in screen. Cloudflare challenge and analytics cookies are not imported. The full real prompt-and-reply check still runs. Treat this secret like a password: never commit or log it, and refresh it when the session expires.
+The optional `CHATGPT_TEST_SESSION_COOKIES` input can bootstrap isolated test sessions using unexpired first-party authentication and device-context cookies, never Cloudflare challenge or analytics cookies. It does not replace the real prompt-and-reply check. Never commit or log session material. Release publication needs no ChatGPT credentials or session secret.
 
 ## Build Linux packages
 
@@ -379,25 +379,26 @@ Flatpak-specific behavior notes:
 
 ## GitHub Release Flow
 
-Pushing a version tag (for example `v1.8.0`) triggers the GitHub Actions release workflow, runs the test suites, builds Linux artifacts, and publishes a GitHub Release with attached files.
+Complete local acceptance once for the frozen release candidate: the full unit, fixture and live suites, Linux and release-Flatpak builds, then `npm run test:packages` and `npm run build:checksums`. Reuse valid completed results and existing package bytes; run only missing or invalidated checks/builds.
 
-That workflow currently publishes the release-oriented `.flatpak` bundle; the Flathub packaging track is maintained separately in-repo for source-build validation and submission work.
+After reviewing and committing the release candidate, publish the existing checked files from the repository root with local keyring-authorized GitHub CLI access:
 
-The workflow runs tests, builds packages and publishes the release as three separate jobs, so only the final publishing job can write to the repository. It produces:
+```bash
+./scripts/release.sh
+```
+
+If Node runs in a separate prepared build environment, set `BUILD_EXEC` to its command prefix for the read/hash/metadata helper only; keep Git/GitHub operations and credentials local.
+
+The command never runs tests or builds; local acceptance is a prerequisite. It uploads the three packages and their matching checksum sidecars to a draft, then dispatches one publication-only workflow on the default branch. The workflow independently verifies the immutable tag commit, notes, API asset sizes/digests and checksum contents before making the release stable/latest. It downloads only the small sidecars, not packages, and installs no tools or dependencies.
+
+Notes contain the complete tagged changelog entry with its version/date, a link to the tagged full changelog and a Full Changelog comparison with the preceding published stable tag. Packages are:
 
 - `.AppImage` for most modern Linux distributions
 - `.deb` for Debian stable / Ubuntu `amd64`
 - `.flatpak` bundle for Flatpak-capable Linux desktops
+- one `<complete-package-filename>.sha256` sidecar per package
 
-```bash
-git add .
-git commit -m "chore: release specShell vX.Y.Z"
-git tag vX.Y.Z
-git push origin main
-git push origin vX.Y.Z
-```
-
-The tag push is what triggers the release workflow.
+An existing unpublished tag can be reused only when its application/runtime/build inputs match the checked source and packages; publication never moves it. Conflicting release data fails rather than being replaced, and failures are not automatically retried. Tag pushes, branch pushes and pull requests do not trigger publication. The paused Flathub track remains separate.
 
 ## Issues
 

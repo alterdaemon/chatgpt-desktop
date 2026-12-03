@@ -46,8 +46,7 @@ const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"
 const publisher = workflow.match(/          python3 - <<'PY'\n([\s\S]*?)^          PY$/m)?.[1]
   .split("\n").map(line => line.replace(/^          /, "")).join("\n");
 assert(publisher, "Publication code was not found in the release workflow");
-const downloadDirectory = workflow.slice(workflow.indexOf("  publish:")).match(/^          path: (\S+)$/m)?.[1];
-assert(downloadDirectory, "Publication download directory was not found");
+const downloadDirectory = "uploads";
 
 function publish({ editManifest, editState, editFiles, existing = false, customArtifactName = false } = {}) {
   const internal = path.resolve(root, "../internal");
@@ -69,14 +68,13 @@ function publish({ editManifest, editState, editFiles, existing = false, customA
     });
     const manifest = metadata(data);
     for (const asset of data.assets) fs.writeFileSync(path.join(work, downloadDirectory, asset.name + ".sha256"), `${asset.digest.slice(7)}  ${asset.name}\n`);
-    const current = { id: 2, tag_name: manifest.tag, published_at: "2024-06-07T10:00:00Z", draft: false,
-      prerelease: false, body: manifest.notes, assets: manifest.assets, html_url: "https://github.com/example/project/releases/tag/v8.4.2" };
-    const state = { releases: [preceding], current: existing ? current : null, latest: existing ? current : preceding,
+    const current = { id: 2, tag_name: manifest.tag, published_at: "2024-06-07T10:00:00Z", draft: !existing,
+      prerelease: false, body: manifest.notes, assets: structuredClone(manifest.assets), html_url: "https://github.com/example/project/releases/tag/v8.4.2" };
+    const state = { releases: [preceding, current], current, latest: existing ? current : preceding,
       expected: current, commit, sources: { "package.json": JSON.stringify(data.pkg), "CHANGELOG.md": changelog }, calls: [] };
-    if (existing) state.releases.push(current);
     editState?.(state);
     editManifest?.(manifest);
-    editFiles?.(path.join(work, downloadDirectory), manifest);
+    editFiles?.(path.join(work, downloadDirectory), manifest, state);
     fs.writeFileSync(path.join(work, "state.json"), JSON.stringify(state));
     fs.writeFileSync(path.join(work, downloadDirectory, "release-metadata.json"), JSON.stringify(manifest));
     fs.writeFileSync(path.join(work, "bin/gh"), `#!/usr/bin/env node
@@ -97,12 +95,10 @@ if (args[0] === 'api') {
   else if (request.startsWith('releases/tags/')) result = state.current;
   else if (request === 'releases/latest') result = state.latest;
   else throw Error('Unexpected API request: ' + request);
-} else if (args[0] === 'release' && args[1] === 'create') {
-  if (state.current || !args.includes('--draft') || !args.includes('--verify-tag')) throw Error('Unsafe creation');
-  state.current = {...state.expected,body:input,draft:true};
-  if (state.badUpload) state.current.assets = state.current.assets.map((a,i) => i ? a : {...a,digest:'sha256:'+'0'.repeat(64)});
-  if (state.badNotes) state.current.body = 'Incorrect public notes';
-  result = state.current.html_url;
+} else if (args[0] === 'release' && args[1] === 'download') {
+  const name = args[args.indexOf('--pattern')+1];
+  if (!name.endsWith('.sha256')) throw Error('Publisher must not download packages');
+  result = fs.readFileSync(process.env.PUBLISH_UPLOADS + '/' + name, 'utf8');
 } else if (args[0] === 'release' && args[1] === 'edit' && args.includes('--draft=false') && args.includes('--latest')) {
   state.current.draft = false;
   state.latest = state.current;
@@ -113,7 +109,8 @@ process.stdout.write(typeof result === 'string' ? result : JSON.stringify(result
 `, { mode: 0o755 });
     const result = spawnSync("python3", ["-c", publisher], { cwd: work, encoding: "utf8",
       env: { ...process.env, PATH: path.join(work, "bin") + path.delimiter + process.env.PATH,
-        GITHUB_REPOSITORY: "example/project", GITHUB_REF_NAME: "v8.4.2", GITHUB_SHA: commit,
+        GITHUB_REPOSITORY: "example/project", RELEASE_TAG: "v8.4.2", RELEASE_COMMIT: commit,
+        RELEASE_MANIFEST: JSON.stringify(manifest), PUBLISH_UPLOADS: path.join(work, downloadDirectory),
         PUBLISH_STATE: path.join(work, "state.json") } });
     return { ...result, state: JSON.parse(fs.readFileSync(path.join(work, "state.json"), "utf8")) };
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
@@ -125,7 +122,7 @@ test("publication verifies a draft before making it latest; an already verified 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.state.current.draft, false);
     assert.equal(result.state.current.body, metadata(inputs()).notes);
-    assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "create").length, existing ? 0 : 1);
+    assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "create").length, 0);
     assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "edit").length, existing ? 0 : 1);
     if (!existing) {
       const calls = result.state.calls;
@@ -150,16 +147,17 @@ test("source, manifest and transfer faults stop publication without retries or r
     { editManifest: value => { value.assets[0].name = "../untrusted.py"; } },
     { editManifest: value => { value.assets[0].digest = "sha256:" + "0".repeat(64); } },
     { editManifest: value => { value.assets = value.assets.slice(0, 3); } },
-    { editFiles: (directory, manifest) => {
+    { editFiles: (directory, manifest, state) => {
       const checksum = manifest.assets.find(asset => asset.name.endsWith(".sha256"));
       const bytes = Buffer.from(`${"0".repeat(64)}  ${checksum.name.slice(0, -7)}\n`);
       fs.writeFileSync(path.join(directory, checksum.name), bytes);
       checksum.size = bytes.length;
       checksum.digest = "sha256:" + crypto.createHash("sha256").update(bytes).digest("hex");
+      Object.assign(state.current.assets.find(asset => asset.name === checksum.name), checksum);
     } },
     { editState: value => { value.commit = "c".repeat(40); } },
-    { editState: value => { value.badUpload = true; } },
-    { editState: value => { value.badNotes = true; } },
+    { editState: value => { value.current.assets[0].digest = "sha256:" + "0".repeat(64); } },
+    { editState: value => { value.current.body = "Incorrect public notes"; } },
     { existing: true, editState: value => { value.current.body = "Old autogenerated notes"; } },
     { existing: true, editState: value => { value.latest = preceding; } },
   ]) {
@@ -184,6 +182,16 @@ test("checksum CLI writes exact filename sidecars usable by sha256sum without Gi
     const result = generate();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split("\n"), files.map(name => name + ".sha256"));
+    const taggedChangelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8").replace("### Added", "### Added\n\n- Tagged source marker.");
+    const context = { repository: "example/project", commit, previousTag: "v0.0.1", changelog: taggedChangelog };
+    const prepared = spawnSync(process.execPath, [path.join(root, "scripts/release-metadata.cjs")], {
+      encoding: "utf8", input: JSON.stringify(context), env: { ...process.env, PACKAGE_DIRECTORY: work },
+    });
+    assert.equal(prepared.status, 0, prepared.stderr);
+    const manifest = JSON.parse(prepared.stdout);
+    assert.equal(manifest.commit, commit);
+    assert.equal(manifest.assets.length, 6);
+    assert(manifest.notes.includes("Tagged source marker."));
     const verify = () => spawnSync("sha256sum", ["--check", ...files.map(name => name + ".sha256")], { cwd: work, encoding: "utf8" });
     assert.equal(verify().status, 0);
     fs.writeFileSync(path.join(work, files[0]), "tampered");

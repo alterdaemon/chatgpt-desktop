@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
-const { artifactName, discoverRuntime, inspectArtifact, manifestValue, packageEntrypoint, packageNames, prepareCiSandbox, removeRuntime, runSmoke,
+const { artifactName, discoverRuntime, inspectArtifact, manifestValue, packageEntrypoint, packageNames, removeRuntime, runSmoke,
   runtimeInstallation, settingsPath, stopChild, verifyAppImageLauncher, verifyDefaults } = require("../helpers/package-smoke.cjs");
 
 const root = path.resolve(__dirname, "../..");
@@ -110,66 +110,6 @@ test("extracted package launch selects shipped AppRun/APPDIR rather than a secon
     command: path.join("/owned/extracted/application", pkg.build.linux.executableName), environment: {},
   });
   assert.throws(() => packageEntrypoint("flatpak", "/installed/application", pkg), /extracted AppImage or Debian/);
-});
-
-test("local package checks never inspect or modify sandbox ownership, including generic CI environments", () => {
-  const fail = () => { throw new Error("local sandbox setup must not run"); };
-  for (const environment of [{}, { CI: "true" }, { GITHUB_ACTIONS: "false" }]) {
-    assert.equal(prepareCiSandbox("/foreign", "/foreign/application", { environment, run: fail, lstat: fail }), false);
-  }
-});
-
-test("GitHub Actions sets up only its extracted helper and verifies root ownership and exact mode", t => {
-  const directory = temporary(t), payload = path.join(directory, "payload"), helper = path.join(payload, "chrome-sandbox");
-  fs.mkdirSync(payload); fs.writeFileSync(helper, "sandbox helper", { mode: 0o755 });
-  const calls = [];
-  let prepared = false;
-  const options = { environment: { GITHUB_ACTIONS: "true" }, run: (command, args) => {
-    calls.push([command, args]);
-    if (args.includes("chmod")) prepared = true;
-  }, lstat: filename => {
-    const stat = fs.lstatSync(filename);
-    return filename === helper && prepared ? Object.assign(stat, { uid: 0, gid: 0, mode: 0o104755 }) : stat;
-  } };
-  assert.equal(prepareCiSandbox(directory, payload, options), true);
-  assert.deepEqual(calls, [
-    ["sudo", ["-n", "chown", "root:root", "--", fs.realpathSync(helper)]],
-    ["sudo", ["-n", "chmod", "4755", "--", fs.realpathSync(helper)]],
-  ]);
-  prepared = false;
-  assert.throws(() => prepareCiSandbox(directory, payload, { ...options, lstat: filename => {
-    const stat = options.lstat(filename); if (filename === helper) stat.mode = 0o100755; return stat;
-  } }), /mode 4755/);
-});
-
-test("CI sandbox preparation rejects outside paths, symlinks, hardlinks and foreign ownership before sudo", t => {
-  const directory = temporary(t), payload = path.join(directory, "payload"), helper = path.join(payload, "chrome-sandbox");
-  const foreign = temporary(t), foreignHelper = path.join(foreign, "chrome-sandbox");
-  fs.mkdirSync(payload); fs.writeFileSync(foreignHelper, "foreign sandbox");
-  const options = { environment: { GITHUB_ACTIONS: "true" }, run: () => assert.fail("unsafe sudo call") };
-  assert.throws(() => prepareCiSandbox(directory, foreign, options), /confined/);
-  fs.symlinkSync(foreign, path.join(directory, "linked-directory"));
-  assert.throws(() => prepareCiSandbox(directory, path.join(directory, "linked-directory"), options), /only directories/);
-  fs.symlinkSync(foreignHelper, helper);
-  assert.throws(() => prepareCiSandbox(directory, payload, options), /regular, single-link helper/);
-  fs.unlinkSync(helper); fs.linkSync(foreignHelper, helper);
-  assert.throws(() => prepareCiSandbox(directory, payload, options), /regular, single-link helper/);
-  fs.unlinkSync(helper); fs.writeFileSync(helper, "owned sandbox", { mode: 0o755 });
-  assert.throws(() => prepareCiSandbox(directory, payload, { ...options, lstat: filename => {
-    const stat = fs.lstatSync(filename); if (filename === helper) stat.uid = process.getuid() + 1; return stat;
-  } }), /must be owned/);
-  fs.chmodSync(directory, 0o755);
-  assert.throws(() => prepareCiSandbox(directory, payload, options), /private invocation-owned/);
-});
-
-test("a failed CI ownership command stops setup without chmod, launch or sandbox bypass", t => {
-  const directory = temporary(t), payload = path.join(directory, "payload"); fs.mkdirSync(payload);
-  fs.writeFileSync(path.join(payload, "chrome-sandbox"), "sandbox helper", { mode: 0o755 });
-  const calls = [];
-  assert.throws(() => prepareCiSandbox(directory, payload, { environment: { GITHUB_ACTIONS: "true" }, run: (command, args) => {
-    calls.push([command, args]); throw new Error("sudo denied");
-  } }), /sudo denied/);
-  assert.equal(calls.length, 1); assert.equal(calls[0][1][1], "chown");
 });
 
 test("package failures still report all selected artifacts and remove only owned scratch", async t => {
