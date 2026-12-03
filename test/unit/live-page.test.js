@@ -60,6 +60,40 @@ test("rich reply detection scopes an assistant heading to its own message, never
 });
 
 const settingsSource = fs.readFileSync(path.join(__dirname, "../helpers/live-settings-main.js"), "utf8");
+const sidebarStart = settingsSource.indexOf("function inspectSidebarNavigation(");
+const sidebarEnd = settingsSource.indexOf("\nlet primaryWindow;", sidebarStart);
+assert.ok(sidebarStart >= 0 && sidebarEnd > sidebarStart);
+
+for (const [action, placement] of [["projects", "rail"], ["projects", "menu"], ["projects", "heading"], ["schedule", "rail"]]) test(`live ${action} audit recognizes ${placement} without substituting a section toggle`, () => {
+  const listeners = new Set();
+  const rect = { width: 100, height: 30, top: 10, left: 10, bottom: 40, right: 110 };
+  let destinationVisible = false;
+  const destination = action === "projects" ? "builtin:projects" : "builtin:automations";
+  const control = {
+    id: placement === "menu" ? `fixture-${destination}` : "", disabled: false, parentElement: null,
+    getBoundingClientRect: () => rect,
+    getAttribute: name => name === "data-sidebar-destination" && placement === "rail" ? destination : null,
+    hasAttribute: () => false,
+    matches: () => true,
+    closest: () => placement === "menu" ? {} : null,
+  };
+  const reports = vm.runInNewContext(`${settingsSource.slice(sidebarStart, sidebarEnd)}
+    const before = inspectSidebarNavigation(${JSON.stringify(action)}, true);
+    showDestination();
+    [before, inspectSidebarNavigation(${JSON.stringify(action)}, false, true)]`, {
+    window: {}, innerHeight: 800, innerWidth: 1280,
+    showDestination: () => { destinationVisible = true; },
+    getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }),
+    document: { querySelectorAll: query => query.includes("data-app-navigation-rail") ? [control]
+      : query === "h1" && destinationVisible && placement !== "heading" ? [{ textContent: action === "projects" ? "Projects" : "Scheduled", getBoundingClientRect: () => rect }] : [], elementFromPoint: () => control,
+      addEventListener: (_name, listener) => listeners.add(listener), removeEventListener: (_name, listener) => listeners.delete(listener) },
+  });
+  assert.equal(reports.every(report => report.available), placement !== "heading");
+  assert.equal(reports[0].surfaceReady, false);
+  assert.equal(reports[1].surfaceReady, placement !== "heading");
+  assert.equal(listeners.size, 0, "The audit removes all temporary control listeners.");
+});
+
 const resetStart = settingsSource.indexOf('        if (mode === "menu") {');
 const resetEnd = settingsSource.indexOf("\n        await wc.executeJavaScript", resetStart);
 assert.ok(resetStart >= 0 && resetEnd > resetStart, "The between-check Settings reset must retain a testable source boundary.");

@@ -1,8 +1,8 @@
-// Read-only Settings, Home and temporary-chat regression, with no debugger.
+// Read-only Settings, sidebar and shared-window regression, with no debugger.
 // Emits only structural counts/booleans; never reads account values or sends a prompt.
 const fs = require("fs");
 const path = require("path");
-const { app } = require("electron");
+const { app, BrowserWindow, Menu, session } = require("electron");
 const { COMPOSER_SELECTOR, inspectLiveReadiness } = require("./live-composer");
 const { observeLiveUserAgent } = require("./live-user-agent");
 
@@ -11,7 +11,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
   throw new Error("Settings audit requires an output path and isolated XDG profile roots.");
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const result = { checks: [], actions: [], navigation: [], hintReturns: [] };
+const result = { checks: [], actions: [], navigation: [], hintReturns: [], sidebarNavigation: [] };
 app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 result.routeEvents = [];
@@ -22,7 +22,7 @@ function finish(code) {
   fs.writeFileSync(output, JSON.stringify(result));
   app.exit(code);
 }
-const timeout = setTimeout(() => { result.error = "audit-timeout"; finish(2); }, 280000);
+const timeout = setTimeout(() => { result.error = "audit-timeout"; finish(2); }, 380000);
 
 function inspectPage(composerSelector) {
   const visible = element => Boolean(element && element.getBoundingClientRect().width && element.getBoundingClientRect().height);
@@ -45,32 +45,95 @@ function inspectPage(composerSelector) {
     settingsReady: settingsRoute && fullBleed && accountHeading && !composer };
 }
 
+// Drafts, routes and font names stay in their owning renderer, including when
+// another window is inspected. No input, profile setting or account data changes.
+function inspectPreservation(composerSelector, remember) {
+  const editor = [...document.querySelectorAll(composerSelector)].find(element => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
+  const draft = editor ? (editor.value ?? editor.innerText ?? "") : null;
+  const font = getComputedStyle(document.body).fontFamily;
+  if (remember) window.__sharedWindowAudit = { document, route: location.href, draft, font };
+  const before = window.__sharedWindowAudit;
+  return {
+    documentPreserved: Boolean(before && before.document === document),
+    routePreserved: Boolean(before && before.route === location.href),
+    draftPreserved: Boolean(before && before.draft === draft),
+    fontPreserved: Boolean(before && before.font === font),
+  };
+}
+
+function inspectSidebarNavigation(action, prepare, cleanup) {
+  const visible = element => {
+    const rect = element.getBoundingClientRect();
+    return rect.width >= 6 && rect.height >= 6 && rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
+  };
+  const destination = action === "projects" ? "builtin:projects" : "builtin:automations";
+  const matches = element => element.getAttribute("data-sidebar-destination") === destination ||
+    (element.matches("button") && element.closest('[data-explore-row="destination"]') && element.id.endsWith(`-${destination}`));
+  const controls = [...document.querySelectorAll('[data-app-navigation-rail] button, #app-shell-sidebar button, [data-explore-row="destination"] button, [role="menuitem"]')].filter(matches);
+  if (prepare) {
+    const control = controls.find(element => {
+      if (!visible(element) || element.disabled || element.getAttribute("aria-disabled") === "true") return false;
+      for (let current = element; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0 || current.hasAttribute("inert") || current.getAttribute("aria-hidden") === "true") return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return top === element || element.contains(top);
+    });
+    const audit = window.__sidebarNavigationAudit = {
+      available: Boolean(control), clicks: 0, headingClicks: 0,
+    };
+    audit.clickListener = event => {
+      const target = event.target instanceof Element ? event.target.closest('button,a,[role="menuitem"]') : null;
+      if (!target) return;
+      if (matches(target)) { audit.clicks++; audit.available = true; }
+      if (target.hasAttribute("data-app-action-sidebar-section-toggle") && target.textContent.trim() === "Projects") audit.headingClicks++;
+    };
+    document.addEventListener("click", audit.clickListener, true);
+  }
+  const audit = window.__sidebarNavigationAudit;
+  if (cleanup && audit) document.removeEventListener("click", audit.clickListener, true);
+  const surfaceReady = [...document.querySelectorAll("h1")]
+    .some(element => visible(element) && element.textContent.trim().toLowerCase() === (action === "projects" ? "projects" : "scheduled")) &&
+    ![...document.querySelectorAll("#prompt-textarea, [role='textbox'][contenteditable='true']")].some(visible);
+  return { available: audit?.available === true, clicks: audit?.clicks || 0, headingClicks: audit?.headingClicks || 0, surfaceReady };
+}
+
+let primaryWindow;
+const additionalWindows = [];
 app.on("browser-window-created", (_event, window) => {
+  if (primaryWindow) { additionalWindows.push(window); return; }
+  primaryWindow = window;
   const wc = window.webContents;
   const began = Date.now();
   wc.on("did-navigate-in-page", (_event, url) => {
     const pathname = new URL(url).pathname;
     result.routeEvents.push({ ms: Date.now() - began, category: pathname === "/" ? "home" : pathname.startsWith("/settings") ? "settings" : "other" });
   });
-  const inspect = () => wc.executeJavaScript(`({
+  const inspect = (target = wc) => target.executeJavaScript(`({
     ...(${inspectPage})(${JSON.stringify(COMPOSER_SELECTOR)}),
     readiness: (${inspectLiveReadiness})(${JSON.stringify(COMPOSER_SELECTOR)})
   })`, true);
-  const waitFor = async predicate => {
+  const waitFor = async (predicate, target = wc) => {
     const deadline = Date.now() + 50000;
     while (Date.now() < deadline) {
-      try { const state = await inspect(); if (predicate(state)) return state; } catch {}
+      try { const state = await inspect(target); if (predicate(state)) return state; } catch {}
       await delay(250);
     }
-    return inspect();
+    return inspect(target);
   };
-  const press = async (key, modifiers = ["control"]) => {
-    window.focus();
-    wc.sendInputEvent({ type: "keyDown", keyCode: key, modifiers });
-    if (!modifiers.some(modifier => ["control", "alt", "meta"].includes(modifier))) wc.sendInputEvent({ type: "char", keyCode: key, modifiers });
-    wc.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
+  const press = async (key, modifiers = ["control"], target = window) => {
+    target.focus();
+    target.webContents.sendInputEvent({ type: "keyDown", keyCode: key, modifiers });
+    if (!modifiers.some(modifier => ["control", "alt", "meta"].includes(modifier))) target.webContents.sendInputEvent({ type: "char", keyCode: key, modifiers });
+    target.webContents.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
     await delay(200);
   };
+  const preserved = (target, remember = false) => target.executeJavaScript(`(${inspectPreservation})(${JSON.stringify(COMPOSER_SELECTOR)}, ${remember})`);
   const focusComposer = () => wc.executeJavaScript(`(() => {
     const editor = [...document.querySelectorAll(${JSON.stringify(COMPOSER_SELECTOR)})].find(element => element.getBoundingClientRect().height > 0);
     if (editor) editor.focus();
@@ -183,10 +246,98 @@ app.on("browser-window-created", (_event, window) => {
         result.hintReturns.push({ mode, available: true, home: state.home, composer: state.composer, sameDocument: state.sameDocument, clicks, codeLength: code.length });
         if (!state.home || !state.composer || clicks !== 1) throw new Error("return-hint-failed");
       }
+
+      if (!(await inspect()).readiness.ready) throw new Error("primary-composer-unavailable");
+      await preserved(wc, true);
+      const primaryZoom = wc.getZoomFactor();
+      const newWindowMenu = Menu.getApplicationMenu().getMenuItemById("new-window");
+      result.newWindowMenu = Boolean(newWindowMenu?.enabled && newWindowMenu.label === "New Window" && newWindowMenu.accelerator === "Control+N");
+      if (!result.newWindowMenu) throw new Error("new-window-menu-unavailable");
+      await focusComposer();
+      await press("N");
+      const creationDeadline = Date.now() + 5000;
+      while (!additionalWindows.length && Date.now() < creationDeadline) await delay(100);
+      const extra = additionalWindows[0];
+      if (!extra) throw new Error("new-window-unavailable");
+      const extraWC = extra.webContents;
+      const extraState = await waitFor(page => page.readiness.ready || page.readiness.signInRequired, extraWC);
+      const preferences = extraWC.getLastWebPreferences();
+      const primaryAgent = wc.getUserAgent();
+      result.newWindow = {
+        created: additionalWindows.length, total: BrowserWindow.getAllWindows().length,
+        focused: extra.isFocused(), home: extraState.home, readiness: extraState.readiness,
+        sharedSession: extraWC.session === wc.session && wc.session === session.defaultSession,
+        primary: { ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === primaryZoom },
+        security: {
+          contextIsolation: preferences.contextIsolation === true, nodeIntegration: preferences.nodeIntegration === true,
+          sandbox: preferences.sandbox === true,
+          ...await extraWC.executeJavaScript("({ processHidden: typeof process === 'undefined', requireHidden: typeof require === 'undefined' })"),
+          debuggerDetached: !extraWC.debugger.isAttached(),
+        },
+        identity: {
+          appFallbackMatches: app.userAgentFallback === primaryAgent,
+          windowMatches: extraWC.getUserAgent() === primaryAgent,
+          sessionMatches: extraWC.session.getUserAgent() === primaryAgent,
+          navigatorMatches: await extraWC.executeJavaScript(`navigator.userAgent === ${JSON.stringify(primaryAgent)}`),
+        },
+      };
+      if (!extraState.readiness.ready || !extraState.home || additionalWindows.length !== 1 ||
+          BrowserWindow.getAllWindows().length !== 2 || !result.newWindow.sharedSession ||
+          !result.newWindow.focused || !Object.values(result.newWindow.primary).every(Boolean) ||
+          !Object.values(result.newWindow.identity).every(Boolean) || !result.newWindow.security.contextIsolation ||
+          result.newWindow.security.nodeIntegration || !result.newWindow.security.sandbox ||
+          !result.newWindow.security.processHidden || !result.newWindow.security.requireHidden ||
+          !result.newWindow.security.debuggerDetached) throw new Error("new-window-state-failed");
+
+      for (const [name, key] of [["projects", "P"], ["schedule", "S"]]) {
+        await press(",", ["control"], extra);
+        if (!(await waitFor(page => page.settingsReady, extraWC)).settingsReady) throw new Error("extra-settings-not-rendered");
+        // Settings can replace the normal sidebar with its own navigation.
+        // New Chat is audit setup only: the production shortcut still activates
+        // only its actual Projects/Schedule control and never takes this path.
+        await press("O", ["control", "shift"], extra);
+        if (!(await waitFor(page => page.home && page.readiness.ready, extraWC)).readiness.ready) throw new Error("extra-home-not-rendered");
+        await preserved(extraWC, true);
+        const extraZoom = extraWC.getZoomFactor();
+        const sidebar = (prepare = false, cleanup = false) => extraWC.executeJavaScript(`(${inspectSidebarNavigation})(${JSON.stringify(name)}, ${prepare}, ${cleanup})`);
+        const before = await sidebar(true);
+        await press(key, ["alt"], extra);
+        let state = await sidebar();
+        const unavailableDeadline = Date.now() + 3500;
+        const deadline = Date.now() + 50000;
+        while (!state.surfaceReady && Date.now() < deadline && (state.available || Date.now() < unavailableDeadline)) {
+          await delay(250);
+          state = await sidebar();
+        }
+        state = await sidebar(false, true);
+        const source = { ...await preserved(extraWC), zoomPreserved: extraWC.getZoomFactor() === extraZoom };
+        const primary = { ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === primaryZoom };
+        const passed = Object.values(primary).every(Boolean) && source.documentPreserved && source.fontPreserved && source.zoomPreserved &&
+          state.headingClicks === 0 && (state.available ? !before.surfaceReady && state.surfaceReady && state.clicks === 1 : Object.values(source).every(Boolean));
+        result.sidebarNavigation.push({ name, ...state, status: passed ? state.available ? "verified" : "unavailable" : "failed", source, primary });
+        if (!passed) throw new Error("sidebar-navigation-failed");
+      }
+
+      const closed = new Promise(resolve => extra.once("closed", () => resolve(true)));
+      extra.close();
+      const extraClosed = await Promise.race([closed, delay(5000).then(() => false)]);
+      result.windowClose = {
+        extraClosed, extraDestroyed: extra.isDestroyed(), remaining: BrowserWindow.getAllWindows().length,
+        primaryAuthenticated: !window.isDestroyed() && (await inspect()).readiness.ready,
+        primary: { ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === primaryZoom },
+      };
+      if (!extraClosed || !extra.isDestroyed() || result.windowClose.remaining !== 1 ||
+          !result.windowClose.primaryAuthenticated || !Object.values(result.windowClose.primary).every(Boolean)) throw new Error("extra-window-close-failed");
       result.userAgent = await identity.verify(wc);
       if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(5); return; }
-      clearTimeout(timeout);
-      finish(0);
+      // Exercise the real Quit path rather than forcing app.exit() on success.
+      app.once("will-quit", () => {
+        result.shutdown = { primaryDestroyed: window.isDestroyed(), remaining: BrowserWindow.getAllWindows().length };
+        clearTimeout(timeout);
+        finished = true;
+        fs.writeFileSync(output, JSON.stringify(result));
+      });
+      await press("Q");
     } catch { result.error = "audit-failed"; finish(1); }
   })();
 });

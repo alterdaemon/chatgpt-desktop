@@ -6,7 +6,7 @@ const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, profileEnv } = require("../helpers/warm-live-profile");
 const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
-test("window-local Settings, Home and temporary shortcuts operate the real signed-in UI", async () => {
+test("shared windows and window-local shortcuts operate the real signed-in UI", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
   const profileRoot = process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
   await ensureAuthenticatedProfile(profileRoot);
@@ -20,23 +20,35 @@ test("window-local Settings, Home and temporary shortcuts operate the real signe
         env: { ...process.env, ...profileEnv(profileRoot), SETTINGS_AUDIT_OUT: output },
         stdio: "ignore",
       });
-      const timer = setTimeout(() => child.kill("SIGKILL"), 300000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 400000);
       child.once("error", error => { clearTimeout(timer); reject(error); });
       child.once("exit", code => { clearTimeout(timer); resolve(code); });
     });
     expect(fs.existsSync(output), "The debugger-free Settings audit produced no structural result.").toBe(true);
     const result = JSON.parse(fs.readFileSync(output, "utf8"));
+    // Include only structural reports and known fixed categories in failures;
+    // the result scratch is removed even when an assertion throws.
+    const categories = new Set([
+      "projects", "schedule", "verified", "unavailable", "failed", "browser", "native",
+      "audit-timeout", "audit-failed", "site-challenge", "sign-in-required", "composer-unavailable",
+      "user-agent-identity-mismatch", "new-chat-reset-unavailable", "settings-not-rendered",
+    ]);
+    const diagnostic = `Debugger-free live audit: ${JSON.stringify({
+      error: result.error, userAgent: result.userAgent, newWindowMenu: result.newWindowMenu,
+      newWindow: result.newWindow, sidebarNavigation: result.sidebarNavigation,
+      windowClose: result.windowClose, shutdown: result.shutdown,
+    }, (_key, value) => typeof value === "string" && !categories.has(value) ? undefined : value)}`;
     expect(result, `Settings must actually render; a changed URL alone is not success. ${JSON.stringify({ error: result.error, routeEvents: result.routeEvents, backHistoryLength: result.backHistoryLength })}`).toMatchObject({
       menu: true, checks: [{ mode: "shortcut", settingsReady: true }, { mode: "menu", settingsReady: true }],
     });
-    expect(result.error).toBeUndefined();
-    expect(result.userAgent).toEqual({
+    expect(result.error, diagnostic).toBeUndefined();
+    expect(result.userAgent, diagnostic).toEqual({
       mode: expectedMode, nativeRuntimeIdentity: true, debuggerDetached: true,
       appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true,
       firstRequestObserved: true, firstRequestMatches: true, firstRequestScopesMatch: true,
       requestsMatch: true, observedWindow: true, verified: true,
     });
-    expect(status).toBe(0);
+    expect(status, diagnostic).toBe(0);
     expect(result.menu).toBe(true);
     expect(result.checks).toHaveLength(2);
     for (const check of result.checks) {
@@ -66,6 +78,32 @@ test("window-local Settings, Home and temporary shortcuts operate the real signe
       if (!hint.available) continue;
       expect(hint).toMatchObject({ home: true, composer: true, sameDocument: true, clicks: 1 });
     }
+    const unchanged = { documentPreserved: true, routePreserved: true, draftPreserved: true, fontPreserved: true, zoomPreserved: true };
+    expect(result.newWindowMenu, diagnostic).toBe(true);
+    expect(result.newWindow, diagnostic).toEqual({
+      created: 1, total: 2, focused: true, home: true, sharedSession: true, primary: unchanged,
+      readiness: { ready: true, composer: true, sidebar: true, challenge: false, signInRequired: false },
+      security: { contextIsolation: true, nodeIntegration: false, sandbox: true, processHidden: true, requireHidden: true, debuggerDetached: true },
+      identity: { appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true },
+    });
+    expect(result.sidebarNavigation.map(check => check.name), diagnostic).toEqual(["projects", "schedule"]);
+    for (const check of result.sidebarNavigation) {
+      expect(check.primary, `${check.name} must not change the other window. ${diagnostic}`).toEqual(unchanged);
+      expect(check.source, diagnostic).toMatchObject({ documentPreserved: true, fontPreserved: true, zoomPreserved: true });
+      if (!check.available) {
+        expect(check.status, diagnostic).toBe("unavailable");
+        expect(check.clicks, diagnostic).toBe(0);
+        expect(check.headingClicks, diagnostic).toBe(0);
+        expect(check.source, `${check.name} unavailable; no substitute action. ${diagnostic}`).toEqual(unchanged);
+        test.info().annotations.push({ type: "live-control-unavailable", description: `${check.name}: available-control flow not verified` });
+        console.warn(`Live ${check.name} control unavailable; available-control flow not verified.`);
+        continue;
+      }
+      expect(check, diagnostic).toMatchObject({ status: "verified", surfaceReady: true });
+      expect(check, diagnostic).toMatchObject({ clicks: 1, headingClicks: 0 });
+    }
+    expect(result.windowClose, diagnostic).toEqual({ extraClosed: true, extraDestroyed: true, remaining: 1, primaryAuthenticated: true, primary: unchanged });
+    expect(result.shutdown, diagnostic).toEqual({ primaryDestroyed: true, remaining: 0 });
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }

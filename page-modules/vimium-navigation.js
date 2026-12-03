@@ -1371,6 +1371,9 @@
   const controller = new VimiumNavigationController();
 
   window.__specShellVimiumNavigation = {
+    exitHintMode() {
+      controller.exitHintMode();
+    },
     isEnabled() {
       return controller.enabled;
     },

@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.1.0" date="2026-12-03">
+      <description>
+        <p>Open simultaneous ChatGPT windows with Ctrl+N, sharing the same sign-in and cache. Alt+P activates the Projects navigation button in the sidebar's left rail and Alt+S opens Schedule through its sidebar control.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-11-29">
       <description>
         <p>Renamed to specShell with the specshell executable and io.github.specarchitect.specshell Flatpak ID. This is a clean installation with its own specshell configuration, data and cache directories, independent sign-in and no previous-profile import.</p>

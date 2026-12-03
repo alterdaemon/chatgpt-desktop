@@ -127,6 +127,8 @@ test.describe("menus, zoom and spellcheck", () => {
       return {
         rootLabel: root.label,
         labels: root.submenu.items.map((item) => item.label),
+        newWindow: root.submenu.items.filter((item) => item.id === "new-window")
+          .map((item) => ({ label: item.label, accelerator: item.accelerator, enabled: item.enabled })),
         quitAccelerator: root.submenu.items.find((item) => item.label === "Quit").accelerator,
         zoom: root.submenu.items
           .find((item) => item.label === "Zoom")
@@ -138,6 +140,7 @@ test.describe("menus, zoom and spellcheck", () => {
     expect(menu.labels).toEqual([
       "Show",
       "Hide",
+      "New Window",
       "Refresh",
       "ChatGPT Settings",
       "Zoom",
@@ -149,6 +152,7 @@ test.describe("menus, zoom and spellcheck", () => {
       "Help",
       "Quit",
     ]);
+    expect(menu.newWindow).toEqual([{ label: "New Window", accelerator: "Control+N", enabled: true }]);
     expect(menu.quitAccelerator).toBe("CommandOrControl+Q");
     expect(menu.zoom).toEqual([
       { label: "Actual", accelerator: null },

@@ -16,6 +16,7 @@ const {
   isAllowedExternalUrl,
   isApplicationUrl,
   isChatGPTSettingsShortcut,
+  isNewWindowShortcut,
   isTrustedNavigationUrl,
   loadScriptManifest,
   normalizeSettings,
@@ -53,7 +54,8 @@ let showShortcut = DEFAULT_SHOW_SHORTCUT;
 const REPO_URL = "https://github.com/specArchitect/specShell";
 let cachedVimiumNavigationModule = "";
 let cachedSidebarUsageModule = "";
-let chatActionInFlight = false;
+const chatActionsInFlight = new WeakSet();
+const securedSessions = new WeakSet();
 
 app.commandLine.appendSwitch("disable-smooth-scrolling");
 app.commandLine.appendSwitch("disable-gpu-vsync");
@@ -211,6 +213,11 @@ function isOnApplicationPage(window = mainWindow) {
   }
 }
 
+function getActionWindow(window) {
+  if (window && !window.isDestroyed()) return window;
+  return BrowserWindow.getFocusedWindow() || (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+}
+
 function handOffToSystemBrowser(url) {
   if (isAllowedExternalUrl(url)) {
     shell.openExternal(url).catch(() => {});
@@ -226,6 +233,13 @@ function logDeniedPermission(permission) {
 
 function installSessionSecurity(window) {
   const { session } = window.webContents;
+
+  window.webContents.on("select-bluetooth-device", (event, deviceList, callback) => {
+    event.preventDefault();
+    callback("");
+  });
+  if (securedSessions.has(session)) return;
+  securedSessions.add(session);
 
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const granted = getPermissionDecision({
@@ -259,10 +273,6 @@ function installSessionSecurity(window) {
     callback();
   });
   session.on("select-serial-port", (event, portList, webContents, callback) => {
-    event.preventDefault();
-    callback("");
-  });
-  window.webContents.on("select-bluetooth-device", (event, deviceList, callback) => {
     event.preventDefault();
     callback("");
   });
@@ -326,26 +336,26 @@ function moveWindowToDisplay(window, display) {
   } catch {}
 }
 
-function revealMainWindow() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+function revealWindow(window = mainWindow) {
+  if (!window || window.isDestroyed()) return;
 
   const currentDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 
-  if (!mainWindow.isFocused() && mainWindow.isVisible()) {
-    mainWindow.hide();
+  if (!window.isFocused() && window.isVisible()) {
+    window.hide();
   }
 
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
+  if (window.isMinimized()) {
+    window.restore();
   }
 
-  moveWindowToDisplay(mainWindow, currentDisplay);
-  temporarilyShowOnAllWorkspaces(mainWindow);
-  mainWindow.show();
+  moveWindowToDisplay(window, currentDisplay);
+  temporarilyShowOnAllWorkspaces(window);
+  window.show();
 
-  if (typeof mainWindow.moveTop === "function") {
+  if (typeof window.moveTop === "function") {
     try {
-      mainWindow.moveTop();
+      window.moveTop();
     } catch {}
   }
 
@@ -357,7 +367,7 @@ function revealMainWindow() {
     }
   } catch {}
 
-  mainWindow.focus();
+  window.focus();
 }
 
 function toggleMainWindow() {
@@ -368,7 +378,7 @@ function toggleMainWindow() {
     return;
   }
 
-  revealMainWindow();
+  revealWindow();
 }
 
 function requestQuit() {
@@ -376,25 +386,25 @@ function requestQuit() {
   app.quit();
 }
 
-function hideMainWindow() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+function hideWindow(window = mainWindow) {
+  if (!window || window.isDestroyed()) {
     return;
   }
 
-  mainWindow.hide();
+  window.hide();
 }
 
-function refreshMainWindow() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+function refreshWindow(window = mainWindow) {
+  if (!window || window.isDestroyed()) {
     return;
   }
 
-  mainWindow.reload();
+  window.reload();
 }
 
 // Serialized into the page only during a shortcut action. No listeners or
 // observers remain installed, and no page/account text leaves the renderer.
-function inspectChatActionPage(toggleExpected, watchConfirmation, navigationAction) {
+function inspectChatActionPage(toggleExpected, watchConfirmation, navigationAction, allowNavigationMenu = false) {
   const visible = element => {
     const rect = element.getBoundingClientRect();
     if (rect.width < 6 || rect.height < 6 || rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth) return false;
@@ -407,43 +417,61 @@ function inspectChatActionPage(toggleExpected, watchConfirmation, navigationActi
   const home = location.pathname === "/";
   const composer = [...document.querySelectorAll("#prompt-textarea, form [role='textbox'][contenteditable='true']")].some(visible);
   const temporary = new URL(location.href).searchParams.get("temporary-chat") === "true";
-  const hasDialog = () => [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")].some(visible);
+  const hasDialog = () => [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")].some(element =>
+    visible(element) && !(allowNavigationMenu && element.getAttribute("role") === "dialog" && element.querySelector('[data-explore-row="destination"]')));
   const blocked = hasDialog();
   // Resolve the actual navigation control by its accessible name. Never use
   // New Chat, sidebar toggling, a guessed URL, or a fixed screen coordinate.
-  const navigationControls = [...document.querySelectorAll("a, button, [role='link'], [role='button']")].filter(element => {
+  const navigationControls = [...document.querySelectorAll("a, button, [role='link'], [role='button'], [role='menuitem']")].filter(element => {
     if (element.closest("article, [data-message-author-role], [data-chatgpt-search-message-ids], form[data-chatgpt-composer]")) return false;
     const navigation = element.closest("nav, aside, [role='navigation'], #app-shell-sidebar");
     const destination = element.getAttribute("data-sidebar-destination") === "builtin:codex";
     return (destination || navigation || !element.closest("main, [role='main']")) && visible(element);
   });
   const navigationControl = action => {
-    // Verified on the actual sidebar DOM: this remains reliable even when the
-    // Codex name is carried only by an sr-only child rather than aria-label.
-    if (action === "codex") {
-      const destination = navigationControls.find(element => element.getAttribute("data-sidebar-destination") === "builtin:codex");
-      if (destination) return destination;
-    }
+    const destination = { home: "builtin:home", codex: "builtin:codex", projects: "builtin:projects", schedule: "builtin:automations" }[action];
+    const controls = navigationControls.filter(element => element.closest("#app-shell-sidebar, [data-app-navigation-rail]") ||
+      (action === "codex" && element.getAttribute("data-sidebar-destination") === destination) ||
+      (!element.closest("main, [role='main']") && element.closest("[role='menu'], [data-explore-row='destination']")));
+    const supplied = controls.find(element => element.getAttribute("data-sidebar-destination") === destination ||
+      (element.matches("button") && element.closest("[data-explore-row='destination']") && element.id.endsWith(`-${destination}`)));
+    if (supplied || action === "projects" || action === "schedule") return supplied;
     return navigationControls.find(element => {
       const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ");
       const names = [element.getAttribute("aria-label"), element.getAttribute("title"), labelledBy, element.innerText, element.textContent, element.querySelector("svg title")?.textContent];
       return names.some(name => {
         const normalized = (name || "").trim().replace(/\s+/g, " ").toLowerCase();
-        return action === "home" ? ["home", "go home", "go to home"].includes(normalized)
-          : /^(?:codex|open codex)(?:\s*\(opens in (?:a )?new tab\))?$/.test(normalized);
+        if (action === "home") return ["home", "go home", "go to home"].includes(normalized);
+        return /^(?:codex|open codex)(?:\s*\(opens in (?:a )?new tab\))?$/.test(normalized);
       });
     });
   };
   const homeControl = navigationControl("home");
   const codexControl = navigationControl("codex");
   let navigationClicked = false;
-  if (!blocked && ["home", "codex"].includes(navigationAction)) {
-    const control = navigationAction === "home" ? homeControl : codexControl;
-    if (control && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") {
+  let navigationPoint = null;
+  if (!blocked && ["home", "codex", "projects", "schedule"].includes(navigationAction)) {
+    const control = navigationControl(navigationAction);
+    if (control && !control.matches(":disabled") && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") {
       const rect = control.getBoundingClientRect();
       if (control.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
+        window.__specShellVimiumNavigation?.exitHintMode?.();
         control.click();
         navigationClicked = true;
+      }
+    } else if (!control) {
+      // Unpinned destinations live in the site's More/Explore menu. Never pin
+      // them, toggle a section heading, or replace their action with a URL.
+      const navigation = document.querySelector("[data-app-navigation-rail]") || document.querySelector("#app-shell-sidebar");
+      const more = [...(navigation?.querySelectorAll("button") || [])].find(element =>
+        visible(element) && !element.matches(":disabled") && element.getAttribute("aria-disabled") !== "true" &&
+        [element.getAttribute("aria-label"), element.innerText, element.textContent].some(name => /^(?:more|explore)$/i.test((name || "").trim())));
+      if (more) {
+        const rect = more.getBoundingClientRect();
+        if (more.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
+          window.__specShellVimiumNavigation?.exitHintMode?.();
+          navigationPoint = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        }
       }
     }
   }
@@ -472,16 +500,16 @@ function inspectChatActionPage(toggleExpected, watchConfirmation, navigationActi
     }
   }
   return { home, composer, temporary, blocked, clicked, togglePresent: Boolean(button), confirmationSeen: window[watchKey]?.seen === true,
-    homeControl: Boolean(homeControl), codexControl: Boolean(codexControl), navigationClicked };
+    homeControl: Boolean(homeControl), codexControl: Boolean(codexControl), navigationClicked, navigationPoint };
 }
 
-async function runChatGPTAction(action) {
-  if (!isOnApplicationPage() || chatActionInFlight) return;
-  chatActionInFlight = true;
-  const window = mainWindow;
+async function runChatGPTAction(action, window) {
+  if (!isOnApplicationPage(window) || chatActionsInFlight.has(window)) return;
+  chatActionsInFlight.add(window);
+  let navigationMenuCss;
   const inspect = (expected, watch, navigation) => {
-    if (window !== mainWindow || !isOnApplicationPage(window)) throw new Error("Application page unavailable");
-    return window.webContents.executeJavaScript(`(${inspectChatActionPage})(${typeof expected === "boolean" ? expected : "undefined"}, ${typeof watch === "boolean" ? watch : "undefined"}, ${JSON.stringify(navigation) || "undefined"})`, true);
+    if (!isOnApplicationPage(window)) throw new Error("Application page unavailable");
+    return window.webContents.executeJavaScript(`(${inspectChatActionPage})(${typeof expected === "boolean" ? expected : "undefined"}, ${typeof watch === "boolean" ? watch : "undefined"}, ${JSON.stringify(navigation) || "undefined"}, ${["home", "codex", "projects", "schedule"].includes(action)})`, true);
   };
   // Bounded, action-time waits only; nothing is scheduled while idle.
   const waitFor = async predicate => {
@@ -504,18 +532,37 @@ async function runChatGPTAction(action) {
   try {
     let state = await inspect();
     if (state.blocked) return;
-    if (action === "home" || action === "codex") {
+    if (["home", "codex", "projects", "schedule"].includes(action)) {
       // Dispatch exactly one existing button action, even on / or a same-URL
       // secondary surface. The site's handler owns routing and confirmations.
       const activation = await inspect(undefined, undefined, action);
-      if (!activation.navigationClicked) console.warn("ChatGPT navigation control unavailable.");
+      if (activation.navigationPoint) {
+        navigationMenuCss = await window.webContents.insertCSS(`
+          [data-radix-popper-content-wrapper] { filter: opacity(0) !important; }
+          [data-radix-popper-content-wrapper] * { animation: none !important; transition: none !important; }
+        `);
+        const zoom = window.webContents.getZoomFactor();
+        const point = { x: Math.round(activation.navigationPoint.x * zoom), y: Math.round(activation.navigationPoint.y * zoom) };
+        window.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1, modifiers: [] });
+        window.webContents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1, modifiers: [] });
+        const deadline = Date.now() + 3000;
+        do {
+          const entry = await inspect(undefined, undefined, action);
+          if (entry.navigationClicked) return;
+          if (entry.blocked) return;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        } while (Date.now() < deadline);
+        window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+        window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+        console.warn("ChatGPT navigation control unavailable.");
+      } else if (!activation.navigationClicked) console.warn("ChatGPT navigation control unavailable.");
       return;
     }
     // Remember even a quickly cancelled dialog between action-time probes.
     await inspect(undefined, true);
     if (!state.home && (!state.composer || !state.togglePresent)) {
-      // Only temporary-chat setup needs a new-chat composer. Alt+Q/Alt+X never
-      // take this path: Home and Codex are separate navigation actions.
+      // Only temporary-chat setup needs a new-chat composer. Sidebar actions
+      // never take this path.
       window.webContents.sendInputEvent({ type: "keyDown", keyCode: "O", modifiers: ["control", "shift"] });
       window.webContents.sendInputEvent({ type: "keyUp", keyCode: "O", modifiers: ["control", "shift"] });
       state = await waitFor(page => page.home && page.composer);
@@ -533,15 +580,18 @@ async function runChatGPTAction(action) {
     console.warn("ChatGPT shortcut action unavailable.");
   } finally {
     try { await inspect(undefined, false); } catch {}
-    chatActionInFlight = false;
+    if (navigationMenuCss && !window.isDestroyed()) {
+      await window.webContents.removeInsertedCSS(navigationMenuCss).catch(() => {});
+    }
+    chatActionsInFlight.delete(window);
   }
 }
 
-function openChatGPTSettings() {
-  if (!isOnApplicationPage()) return;
+function openChatGPTSettings(window) {
+  if (!isOnApplicationPage(window)) return;
   // Use the site's router in the current document. loadURL() would reset zoom
   // and remove injected styling until the new document finishes loading.
-  mainWindow.webContents.executeJavaScript(`(() => {
+  window.webContents.executeJavaScript(`(() => {
     const target = ${JSON.stringify(new URL("/settings/account", initialUrl).href)};
     if (location.href === target) return;
     const state = history.state;
@@ -552,57 +602,57 @@ function openChatGPTSettings() {
   });
 }
 
-function updateChatGPTSettingsMenu() {
+function updateChatGPTSettingsMenu(window = getActionWindow()) {
   const item = Menu.getApplicationMenu()?.getMenuItemById("chatgpt-settings");
-  if (item) item.enabled = isOnApplicationPage();
+  if (item) item.enabled = isOnApplicationPage(window);
 }
 
-function getCurrentZoomFactor() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+function getCurrentZoomFactor(window = mainWindow) {
+  if (!window || window.isDestroyed()) {
     return zoomFactor;
   }
 
   try {
-    return mainWindow.webContents.getZoomFactor();
+    return window.webContents.getZoomFactor();
   } catch {
     return zoomFactor;
   }
 }
 
-function applyZoomFactor(value) {
+function applyZoomFactor(value, window = mainWindow) {
   zoomFactor = clampZoomFactor(value);
 
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (!window || window.isDestroyed()) {
     return;
   }
 
   try {
-    mainWindow.webContents.setZoomFactor(zoomFactor);
+    window.webContents.setZoomFactor(zoomFactor);
   } catch {}
 }
 
-function zoomIn() {
-  applyZoomFactor(getCurrentZoomFactor() + 0.1);
+function zoomIn(window) {
+  applyZoomFactor(getCurrentZoomFactor(window) + 0.1, window);
 }
 
-function zoomOut() {
-  applyZoomFactor(getCurrentZoomFactor() - 0.1);
+function zoomOut(window) {
+  applyZoomFactor(getCurrentZoomFactor(window) - 0.1, window);
 }
 
-function resetZoom() {
-  applyZoomFactor(1);
+function resetZoom(window) {
+  applyZoomFactor(1, window);
 }
 
-function toggleFullScreen() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+function toggleFullScreen(window) {
+  if (!window || window.isDestroyed()) {
     return;
   }
 
-  mainWindow.setFullScreen(!mainWindow.isFullScreen());
+  window.setFullScreen(!window.isFullScreen());
 }
 
-function saveCurrentSettings() {
-  zoomFactor = getCurrentZoomFactor();
+function saveCurrentSettings(window = mainWindow) {
+  zoomFactor = getCurrentZoomFactor(window);
   saveSettings();
 }
 
@@ -626,25 +676,26 @@ function openHelp() {
   shell.openExternal(REPO_URL);
 }
 
-function getZoomSubmenu() {
+function getZoomSubmenu(trayMenu = false) {
+  const target = window => trayMenu ? mainWindow : getActionWindow(window);
   return [
     {
       label: "Actual",
-      click: () => resetZoom(),
+      click: (_item, window) => resetZoom(target(window)),
     },
     {
       label: "Zoom In",
       accelerator: "CommandOrControl+Plus",
-      click: () => zoomIn(),
+      click: (_item, window) => zoomIn(target(window)),
     },
     {
       label: "Zoom Out",
       accelerator: "CommandOrControl+-",
-      click: () => zoomOut(),
+      click: (_item, window) => zoomOut(target(window)),
     },
     {
       label: "Full Screen",
-      click: () => toggleFullScreen(),
+      click: (_item, window) => toggleFullScreen(target(window)),
     },
   ];
 }
@@ -694,7 +745,7 @@ function applySpellCheckEnabled(window = mainWindow) {
 function updateSpellCheck(enabled) {
   spellCheckEnabled = enabled;
   saveSettings();
-  applySpellCheckEnabled().catch(() => {});
+  for (const window of BrowserWindow.getAllWindows()) applySpellCheckEnabled(window).catch(() => {});
   createAppMenu();
   updateTrayMenu();
 }
@@ -742,7 +793,7 @@ function applyVimiumNavigationEnabled(window = mainWindow) {
 function updateVimiumNavigation(enabled) {
   vimiumNavigationEnabled = enabled;
   saveSettings();
-  applyVimiumNavigationEnabled().catch(() => {});
+  for (const window of BrowserWindow.getAllWindows()) applyVimiumNavigationEnabled(window).catch(() => {});
   createAppMenu();
   updateTrayMenu();
 }
@@ -755,12 +806,12 @@ function getTrayVimiumNavigationLabel() {
   return vimiumNavigationEnabled ? "Vimium-Style Navigation ✓" : "Vimium-Style Navigation";
 }
 
-async function updateUserAgentMode(mode) {
+async function updateUserAgentMode(mode, window = mainWindow) {
   if (mode === userAgentMode || userAgentChangePending) return;
   userAgentChangePending = true;
   try {
     if (mode === "native") {
-      const { response } = await dialog.showMessageBox(mainWindow, {
+      const { response } = await dialog.showMessageBox(window, {
         type: "warning",
         title: "Performance mode",
         message: "Enable Performance mode?",
@@ -787,13 +838,14 @@ async function updateUserAgentMode(mode) {
   }
 }
 
-function getPerformanceModeSubmenu() {
+function getPerformanceModeSubmenu(trayMenu = false) {
+  const target = window => trayMenu ? mainWindow : getActionWindow(window);
   return {
     id: "performance-mode",
     label: "Performance mode (next launch)",
     submenu: [
-      { id: "performance-mode-off", label: "Off (default output)", type: "radio", checked: userAgentMode === "browser", click: () => updateUserAgentMode("browser") },
-      { id: "performance-mode-on", label: "On (simpler output)", type: "radio", checked: userAgentMode === "native", click: () => updateUserAgentMode("native") },
+      { id: "performance-mode-off", label: "Off (default output)", type: "radio", checked: userAgentMode === "browser", click: (_item, window) => updateUserAgentMode("browser", target(window)) },
+      { id: "performance-mode-on", label: "On (simpler output)", type: "radio", checked: userAgentMode === "native", click: (_item, window) => updateUserAgentMode("native", target(window)) },
       { type: "separator" },
       { label: "Quit (Ctrl+Q) and reopen; not Refresh or closing to tray", enabled: false },
     ],
@@ -807,22 +859,28 @@ function createAppMenu() {
       submenu: [
         {
           label: "Show",
-          click: () => revealMainWindow(),
+          click: (_item, window) => revealWindow(getActionWindow(window)),
         },
         {
           label: "Hide",
-          click: () => hideMainWindow(),
+          click: (_item, window) => hideWindow(getActionWindow(window)),
+        },
+        {
+          id: "new-window",
+          label: "New Window",
+          accelerator: "Control+N",
+          click: () => createWindow(),
         },
         {
           label: "Refresh",
-          click: () => refreshMainWindow(),
+          click: (_item, window) => refreshWindow(getActionWindow(window)),
         },
         {
           id: "chatgpt-settings",
           label: "ChatGPT Settings",
           accelerator: "Control+,",
-          enabled: isOnApplicationPage(),
-          click: () => openChatGPTSettings(),
+          enabled: isOnApplicationPage(getActionWindow()),
+          click: (_item, window) => openChatGPTSettings(getActionWindow(window)),
         },
         {
           label: "Zoom",
@@ -843,7 +901,7 @@ function createAppMenu() {
         getPerformanceModeSubmenu(),
         {
           label: "Save Settings",
-          click: () => saveCurrentSettings(),
+          click: (_item, window) => saveCurrentSettings(getActionWindow(window)),
         },
         {
           label: "About",
@@ -869,19 +927,19 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate([
     {
       label: "Show",
-      click: () => revealMainWindow(),
+      click: () => revealWindow(),
     },
     {
       label: "Hide",
-      click: () => hideMainWindow(),
+      click: () => hideWindow(),
     },
     {
       label: "Refresh",
-      click: () => refreshMainWindow(),
+      click: () => refreshWindow(),
     },
     {
       label: "Zoom",
-      submenu: getZoomSubmenu(),
+      submenu: getZoomSubmenu(true),
     },
     {
       label: getTraySpellCheckLabel(),
@@ -891,7 +949,7 @@ function buildTrayMenu() {
       label: getTrayVimiumNavigationLabel(),
       click: () => updateVimiumNavigation(!vimiumNavigationEnabled),
     },
-    getPerformanceModeSubmenu(),
+    getPerformanceModeSubmenu(true),
     {
       label: "Save Settings",
       click: () => saveCurrentSettings(),
@@ -933,7 +991,7 @@ function createTray() {
     tray.setTitle("specShell");
     updateTrayMenu();
     tray.on("click", () => {
-      revealMainWindow();
+      revealWindow();
     });
     return true;
   } catch (error) {
@@ -970,7 +1028,8 @@ function createWindow() {
   const nativeStartup = activeUserAgent === nativeUserAgent;
   let initialContentPending = nativeStartup;
   let initialLoadFailed = false;
-  mainWindow = new BrowserWindow({
+  let initialShowPending = true;
+  const window = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 980,
@@ -988,46 +1047,53 @@ function createWindow() {
     },
   });
 
-  mainWindow.webContents.setUserAgent(activeUserAgent);
-  mainWindow.webContents.session.setUserAgent(activeUserAgent);
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = window;
+  window.webContents.setUserAgent(activeUserAgent);
+  window.webContents.session.setUserAgent(activeUserAgent);
   if (nativeStartup) {
-    mainWindow.contentView.setVisible(false);
-    mainWindow.setMenuBarVisibility(true);
-    mainWindow.show();
-    mainWindow.webContents.on("did-start-navigation", event => {
+    window.contentView.setVisible(false);
+    window.setMenuBarVisibility(true);
+    window.show();
+    window.webContents.on("did-start-navigation", event => {
       if (event.isMainFrame && !event.isSameDocument) initialLoadFailed = false;
     });
-    mainWindow.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
+    window.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
       if (isMainFrame) initialLoadFailed = true;
     });
   }
 
-  applySpellCheckEnabled(mainWindow);
-  applyZoomFactor(zoomFactor);
+  applySpellCheckEnabled(window);
+  applyZoomFactor(zoomFactor, window);
 
-  mainWindow.on("close", (e) => {
-    if (!allowQuit && tray) {
+  window.on("close", (e) => {
+    if (window === mainWindow && !allowQuit && tray) {
       e.preventDefault();
-      mainWindow.hide();
+      window.hide();
     }
   });
 
-  mainWindow.webContents.on("before-input-event", (event, input) => {
+  window.webContents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") {
       return;
     }
 
-    const chatAction = getChatGPTActionShortcut(input);
-    if (chatAction && isOnApplicationPage()) {
+    if (isNewWindowShortcut(input)) {
       event.preventDefault();
-      if (!input.isAutoRepeat) runChatGPTAction(chatAction);
+      if (!input.isAutoRepeat) createWindow();
+      return;
+    }
+
+    const chatAction = getChatGPTActionShortcut(input);
+    if (chatAction && isOnApplicationPage(window)) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) runChatGPTAction(chatAction, window);
       return;
     }
 
     // Consume repeats as well, so the native accelerator cannot reopen Settings.
-    if (isChatGPTSettingsShortcut({ ...input, isAutoRepeat: false }) && isOnApplicationPage()) {
+    if (isChatGPTSettingsShortcut({ ...input, isAutoRepeat: false }) && isOnApplicationPage(window)) {
       event.preventDefault();
-      if (!input.isAutoRepeat) openChatGPTSettings();
+      if (!input.isAutoRepeat) openChatGPTSettings(window);
       return;
     }
 
@@ -1040,22 +1106,22 @@ function createWindow() {
     }
   });
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url }) => {
     handOffToSystemBrowser(url);
     return { action: "deny" };
   });
 
-  installSessionSecurity(mainWindow);
-  guardNavigation(mainWindow);
+  installSessionSecurity(window);
+  guardNavigation(window);
 
   const injectScripts = async () => {
-    if (!mainWindow || mainWindow.isDestroyed() || cachedScripts.length === 0 || !isOnApplicationPage()) {
+    if (window.isDestroyed() || cachedScripts.length === 0 || !isOnApplicationPage(window)) {
       return;
     }
 
     for (const { fileName, script, signature } of cachedScripts) {
       try {
-        const shouldRun = await mainWindow.webContents.executeJavaScript(`
+        const shouldRun = await window.webContents.executeJavaScript(`
           (() => {
             const registry = window.__specShellUserScriptRegistry || (window.__specShellUserScriptRegistry = Object.create(null));
             const routeKey = location.href;
@@ -1075,8 +1141,8 @@ function createWindow() {
           continue;
         }
 
-        await mainWindow.webContents.executeJavaScript(script);
-        await mainWindow.webContents.executeJavaScript(`
+        await window.webContents.executeJavaScript(script);
+        await window.webContents.executeJavaScript(`
           (() => {
             const registry = window.__specShellUserScriptRegistry || (window.__specShellUserScriptRegistry = Object.create(null));
             registry[${JSON.stringify(fileName)}] = {
@@ -1087,7 +1153,7 @@ function createWindow() {
         `);
       } catch (error) {
         try {
-          await mainWindow.webContents.executeJavaScript(`
+          await window.webContents.executeJavaScript(`
             (() => {
               const registry = window.__specShellUserScriptRegistry;
               if (registry) {
@@ -1102,13 +1168,13 @@ function createWindow() {
   };
 
   const applyCustomizations = async () => {
-    applyZoomFactor(zoomFactor);
-    await runCustomizationStep("spellcheck", () => applySpellCheckEnabled(mainWindow));
-    await runCustomizationStep("Vimium navigation", () => applyVimiumNavigationEnabled(mainWindow));
-    await runCustomizationStep("sidebar usage", () => applySidebarUsageDisplay(mainWindow));
+    applyZoomFactor(zoomFactor, window);
+    await runCustomizationStep("spellcheck", () => applySpellCheckEnabled(window));
+    await runCustomizationStep("Vimium navigation", () => applyVimiumNavigationEnabled(window));
+    await runCustomizationStep("sidebar usage", () => applySidebarUsageDisplay(window));
 
-    if (cachedCss && isOnApplicationPage()) {
-      await runCustomizationStep("custom CSS", () => mainWindow.webContents.insertCSS(cachedCss));
+    if (cachedCss && isOnApplicationPage(window)) {
+      await runCustomizationStep("custom CSS", () => window.webContents.insertCSS(cachedCss));
     }
     await runCustomizationStep("custom scripts", () => injectScripts());
 
@@ -1116,17 +1182,21 @@ function createWindow() {
   };
 
   const revealCustomizedContent = () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (window.isDestroyed()) return;
     if (initialContentPending) {
-      mainWindow.contentView.setVisible(true);
-      mainWindow.setAutoHideMenuBar(true);
-      mainWindow.setMenuBarVisibility(false);
+      window.contentView.setVisible(true);
+      window.setAutoHideMenuBar(true);
+      window.setMenuBarVisibility(false);
       initialContentPending = false;
     }
-    if (!mainWindow.isVisible()) mainWindow.show();
+    if (initialShowPending) {
+      initialShowPending = false;
+      window.show();
+      window.focus();
+    }
   };
 
-  mainWindow.webContents.on("did-finish-load", () => {
+  window.webContents.on("did-finish-load", () => {
     updateChatGPTSettingsMenu();
     if (initialContentPending && initialLoadFailed) return;
     applyCustomizations().catch(() => {
@@ -1134,18 +1204,25 @@ function createWindow() {
     });
   });
 
-  mainWindow.webContents.on("did-navigate-in-page", () => {
+  window.webContents.on("did-navigate-in-page", () => {
     updateChatGPTSettingsMenu();
-    applyZoomFactor(zoomFactor);
-    runCustomizationStep("Vimium navigation", () => applyVimiumNavigationEnabled(mainWindow));
-    runCustomizationStep("sidebar usage", () => applySidebarUsageDisplay(mainWindow));
+    applyZoomFactor(zoomFactor, window);
+    runCustomizationStep("Vimium navigation", () => applyVimiumNavigationEnabled(window));
+    runCustomizationStep("sidebar usage", () => applySidebarUsageDisplay(window));
     runCustomizationStep("custom scripts", () => injectScripts());
   });
 
-  mainWindow.webContents.on("did-navigate", updateChatGPTSettingsMenu);
-  mainWindow.on("closed", updateChatGPTSettingsMenu);
+  window.webContents.on("did-navigate", () => updateChatGPTSettingsMenu());
+  // Electron's global focused-window getter can still report the losing window
+  // during this event. The event's owner is the authoritative new focus target.
+  window.on("focus", () => updateChatGPTSettingsMenu(window));
+  window.on("closed", () => {
+    if (window === mainWindow) mainWindow = BrowserWindow.getAllWindows().find(other => !other.isDestroyed()) || null;
+    updateChatGPTSettingsMenu();
+  });
 
-  mainWindow.loadURL(getInitialUrl(process.env)).catch(() => {});
+  window.loadURL(initialUrl).catch(() => {});
+  return window;
 }
 
 app.whenReady().then(() => {
@@ -1170,13 +1247,13 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     } else {
-      revealMainWindow();
+      revealWindow();
     }
   });
 });
 
 app.on("second-instance", () => {
-  revealMainWindow();
+  revealWindow();
 });
 
 app.on("before-quit", () => {

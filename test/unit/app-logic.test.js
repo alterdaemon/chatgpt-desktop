@@ -13,6 +13,7 @@ const {
   isAllowedExternalUrl,
   isApplicationUrl,
   isChatGPTSettingsShortcut,
+  isNewWindowShortcut,
   isTrustedNavigationUrl,
   loadScriptManifest,
   normalizeSettings,
@@ -148,8 +149,25 @@ test("Settings shortcut accepts Control+comma but not the old Control+period", (
   ]) assert.equal(isChatGPTSettingsShortcut({ ...base, ...changes }), false);
 });
 
-test("Alt+Q/Home, Alt+X/Codex and Ctrl+T accept only their exact modifiers", () => {
-  for (const [key, action, modifier, extra] of [["q", "home", "alt", "control"], ["x", "codex", "alt", "control"], ["t", "temporary", "control", "alt"]]) {
+test("New Window accepts only Control+N key-downs, including repeats for consumption", () => {
+  const base = { type: "keyDown", key: "n", code: "KeyN", control: true };
+  assert.equal(isNewWindowShortcut(base), true);
+  assert.equal(isNewWindowShortcut({ ...base, key: "N" }), true);
+  assert.equal(isNewWindowShortcut({ ...base, code: undefined }), true);
+  assert.equal(isNewWindowShortcut({ ...base, isAutoRepeat: true }), true);
+  for (const changes of [
+    { control: false }, { shift: true }, { alt: true }, { meta: true },
+    { control: false, meta: true }, { type: "keyUp" }, { type: "char" }, { isComposing: true },
+    { key: "t" }, { key: "localized-character" }, { key: "" }, { key: undefined },
+  ]) assert.equal(isNewWindowShortcut({ ...base, ...changes }), false);
+});
+
+test("Alt+Q/Home, Alt+X/Codex, Alt+P/Projects, Alt+S/Schedule and Ctrl+T accept only their exact modifiers", () => {
+  for (const [key, action, modifier, extra] of [
+    ["q", "home", "alt", "control"], ["x", "codex", "alt", "control"],
+    ["p", "projects", "alt", "control"], ["s", "schedule", "alt", "control"],
+    ["t", "temporary", "control", "alt"],
+  ]) {
     const base = { type: "keyDown", key, [modifier]: true };
     assert.equal(getChatGPTActionShortcut(base), action);
     assert.equal(getChatGPTActionShortcut({ ...base, key: key.toUpperCase() }), action);
@@ -157,7 +175,7 @@ test("Alt+Q/Home, Alt+X/Codex and Ctrl+T accept only their exact modifiers", () 
     assert.equal(getChatGPTActionShortcut({ ...base, isAutoRepeat: true }), action);
     for (const changes of [
       { [modifier]: false }, { shift: true }, { [extra]: true }, { meta: true },
-      { type: "keyUp" }, { isComposing: true }, { key: "," }, { key: "" },
+      { type: "keyUp" }, { isComposing: true }, { key: "," }, { key: "" }, { key: undefined },
     ]) assert.equal(getChatGPTActionShortcut({ ...base, ...changes }), null);
   }
   for (const modifiers of [{control:true}, {alt:true}]) {

@@ -2,11 +2,12 @@
 <html lang="en"><head><meta charset="utf-8"><title>Chat action fixture</title>
 <style>body { margin: 16px; } button { padding: 8px; } #app-shell-sidebar { margin-top:32px; } #prompt-textarea { width: 400px; height: 100px; } [role="alertdialog"] { position: fixed; inset: 100px; background: white; border: 1px solid black; z-index: 10; } #busy-controls { display: grid; grid-template-columns: repeat(12, 64px); gap: 2px; } #busy-controls button { height: 28px; padding: 0; }</style>
 </head><body>
-<nav aria-label="Primary navigation"><button id="home" aria-label="Home">Home</button><button id="codex" type="button" data-sidebar-destination="builtin:codex" data-slate-sidebar-peek-area="home" data-slate-sidebar-peek-product-mode="codex" aria-expanded="false" data-state="closed"><span class="sr-only">Codex</span></button><button id="new-chat">New chat</button></nav>
-<aside id="app-shell-sidebar"><nav><button id="back" role="link">Back</button></nav></aside>
+<nav aria-label="Primary navigation" data-app-navigation-rail><button id="home" aria-label="Home" data-sidebar-destination="builtin:home">Home</button><button id="codex" type="button" data-sidebar-destination="builtin:codex" data-slate-sidebar-peek-area="home" data-slate-sidebar-peek-product-mode="codex" aria-expanded="false" data-state="closed"><span class="sr-only">Codex</span></button><button id="projects" type="button" data-sidebar-destination="builtin:projects">Projects</button><button id="more" type="button" aria-label="More">More</button><button id="new-chat">New chat</button></nav>
+<aside id="app-shell-sidebar"><nav><button id="back" role="link">Back</button><button id="projects-heading" type="button" role="button" data-app-action-sidebar-section-toggle aria-expanded="false" aria-controls="projects-list"><span>Projects</span></button><div id="projects-list" role="region" aria-label="Projects" hidden><p>Project list</p></div><button id="schedule" type="button" data-sidebar-destination="builtin:automations"><span>Schedule</span></button></nav></aside>
 <main id="view"></main><div id="busy-controls"></div>
+<div id="navigation-menu" role="menu" data-radix-popper-content-wrapper hidden style="position:fixed;left:72px;top:60px;z-index:15;min-width:220px;min-height:20px;background:white;color:black;border:1px solid"></div>
 <script>
-  window.__actionCounts = { home: 0, codex: 0, newChat: 0, temporary: 0, back: 0, pageKeys: 0, submitted: 0 };
+  window.__actionCounts = { home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0, temporary: 0, back: 0, pageKeys: 0, submitted: 0, decoy: 0 };
   window.__requireConfirmation = false;
   window.__transitionDelay = 0;
   window.__temporaryUnavailable = false;
@@ -34,7 +35,7 @@
     const chat = (location.pathname === "/" || location.pathname.startsWith("/c/")) && window.__surface === "chat";
     view.innerHTML = chat
       ? `<header><button id="temporary" aria-label="${temporary() ? "Turn off temporary chat" : "Temporary chat"}" ${window.__temporaryDisabled ? "disabled" : ""}>${temporary() ? "Turn off" : "Temporary chat"}</button></header><h1>${temporary() ? "Temporary chat" : location.pathname === "/" ? "Home" : "Conversation"}</h1><form data-chatgpt-composer><textarea id="prompt-textarea" aria-label="Message"></textarea></form>`
-      : `<h1>${location.pathname.startsWith("/settings") ? "Settings" : location.pathname.startsWith("/projects") || window.__surface === "projects" ? "Projects" : location.pathname === "/codex" ? "Codex" : "Schedules"}</h1><input id="view-input" aria-label="View input">`;
+      : `<h1>${window.__surface === "schedules" ? "Schedules" : location.pathname.startsWith("/settings") ? "Settings" : location.pathname.startsWith("/projects") || window.__surface === "projects" ? "Projects" : location.pathname === "/codex" ? "Codex" : "Schedules"}</h1><input id="view-input" aria-label="View input">`;
     if (window.__temporaryUnavailable) document.querySelector("#temporary")?.remove();
     document.querySelector("#temporary")?.addEventListener("click", () => {
       window.__actionCounts.temporary++;
@@ -53,15 +54,81 @@
     window.__actionCounts.codex++;
     transition(() => route("/codex"));
   };
+  document.querySelector("#projects").onclick = () => {
+    window.__actionCounts.projects++;
+    transition(() => { window.__surface = "projects"; route("/projects"); });
+  };
+  const projectsHeading = document.querySelector("#projects-heading");
+  projectsHeading.onclick = event => {
+    if (!event.isTrusted) return;
+    window.__actionCounts.projectsHeading++;
+    const expanded = projectsHeading.getAttribute("aria-expanded") !== "true";
+    projectsHeading.setAttribute("aria-expanded", String(expanded));
+    document.querySelector("#projects-list").hidden = !expanded;
+  };
+  document.querySelector("#schedule").onclick = () => {
+    window.__actionCounts.schedule++;
+    transition(() => { window.__surface = "schedules"; render(); });
+  };
   document.querySelector("#new-chat").onclick = () => {
     window.__actionCounts.newChat++;
     transition(() => { window.__surface = "chat"; route("/"); });
   };
+  window.__pins = { home: true, codex: true, projects: true, schedule: true };
+  window.__menuFormat = "explore";
+  window.__menuDelay = 0;
+  window.__setPinned = (name, value) => {
+    window.__pins[name] = value;
+    document.getElementById(name).hidden = !value;
+  };
+  const menu = document.getElementById("navigation-menu");
+  document.getElementById("more").onclick = event => {
+    if (!event.isTrusted) return;
+    menu.replaceChildren();
+    menu.setAttribute("role", "menu");
+    menu.hidden = false;
+    window.__menuFlashed = false;
+    window.__menuMaskObserved = false;
+    const inspectPaint = () => {
+      if (menu.hidden) return;
+      if (getComputedStyle(menu).filter.includes("opacity(0)")) window.__menuMaskObserved = true;
+      else window.__menuFlashed = true;
+      requestAnimationFrame(inspectPaint);
+    };
+    requestAnimationFrame(inspectPaint);
+    const renderMenu = () => {
+    for (const [name, destination] of Object.entries({ home: "builtin:home", codex: "builtin:codex", projects: "builtin:projects", schedule: "builtin:automations" })) {
+      if (window.__pins[name]) continue;
+      const row = document.createElement("div");
+      const compact = window.__menuFormat === "compact";
+      if (!compact) row.setAttribute("data-explore-row", "destination");
+      const action = document.createElement(compact ? "div" : "button");
+      if (compact) {
+        action.setAttribute("role", "menuitem");
+        action.setAttribute("data-sidebar-destination", destination);
+        action.style.padding = "8px";
+      }
+      action.id = `fixture-${destination}`;
+      action.textContent = name === "schedule" ? "Scheduled" : name[0].toUpperCase() + name.slice(1);
+      action.onclick = () => { menu.hidden = true; document.getElementById(name).click(); };
+      const pin = document.createElement("button");
+      pin.setAttribute("aria-label", "Pin to sidebar");
+      pin.textContent = "Pin";
+      pin.onclick = () => window.__setPinned(name, true);
+      row.append(action, pin);
+      menu.append(row);
+    }
+    menu.setAttribute("role", menu.children.length && window.__menuFormat !== "compact" ? "dialog" : "menu");
+    };
+    if (window.__menuDelay) setTimeout(renderMenu, window.__menuDelay);
+    else renderMenu();
+  };
+  window.addEventListener("keydown", event => { if (event.key === "Escape") menu.hidden = true; });
   window.addEventListener("keydown", event => {
     if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "o") {
       event.preventDefault();
       document.querySelector("#new-chat").click();
-    } else if ((event.ctrlKey && /^[bt]$/i.test(event.key)) || (event.altKey && /^[qxb]$/i.test(event.key))) window.__actionCounts.pageKeys++;
+    } else if ((event.ctrlKey && /^[bt]$/i.test(event.key)) || (event.altKey && /^[qxpsb]$/i.test(event.key))) window.__actionCounts.pageKeys++;
   });
   window.addEventListener("popstate", render);
   render();

@@ -64,13 +64,14 @@ test("active release metadata, executable paths and diagnostic artifact names al
   const diagnosticBuilder = read("diagnostics/rendering/build.js");
   const pkg = JSON.parse(read("package.json"));
 
-  assert.equal(pkg.version, "2.0.0");
+  assert.equal(pkg.version, "2.1.0");
   assert.match(metainfo, /<project_license>Apache-2\.0<\/project_license>/);
-  assert.ok(metainfo.includes(`<release version="${pkg.version}" date="2026-11-29">`));
+  assert.ok(metainfo.includes(`<release version="${pkg.version}" date="2026-12-03">`));
+  assert.ok(metainfo.indexOf('<release version="2.1.0"') < metainfo.indexOf('<release version="2.0.0"'));
   assert.ok(metainfo.indexOf('<release version="2.0.0"') < metainfo.indexOf('<release version="1.11.1"'));
   assert.ok(metainfo.includes('<release version="1.11.1" date="2026-11-29">'));
   assert.match(metainfo, /Add optional Performance mode, Off by default, applied after fully quitting and reopening\./);
-  assert.deepEqual([...metainfo.matchAll(/<release version="([^"]+)"/g)].map(match => match[1]), ["2.0.0", "1.11.1", "1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0"]);
+  assert.deepEqual([...metainfo.matchAll(/<release version="([^"]+)"/g)].map(match => match[1]), ["2.1.0", "2.0.0", "1.11.1", "1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0"]);
   assert.ok(manifest.includes(`cp -a dist/linux-unpacked/. /app/lib/${appId}/`));
   const installedSources = [...manifest.matchAll(/^\s+- install -Dm(?:755|644) (\S+) /gm)].map(match => match[1]);
   assert.equal(installedSources.length, 4);

@@ -104,12 +104,19 @@ function isChatGPTSettingsShortcut(input) {
     (input.key === "," || (input.code === "Comma" && !input.shift));
 }
 
+function isNewWindowShortcut(input) {
+  return input.type === "keyDown" && Boolean(input.control) && !input.alt && !input.shift && !input.meta &&
+    !input.isComposing && (input.key || "").toLowerCase() === "n";
+}
+
 function getChatGPTActionShortcut(input) {
   if (input.type !== "keyDown" || input.shift || input.meta || input.isComposing) {
     return null;
   }
   const key = (input.key || "").toLowerCase();
-  if (input.alt && !input.control) return key === "q" ? "home" : key === "x" ? "codex" : null;
+  if (input.alt && !input.control) {
+    return key === "q" ? "home" : key === "x" ? "codex" : key === "p" ? "projects" : key === "s" ? "schedule" : null;
+  }
   return input.control && !input.alt && key === "t" ? "temporary" : null;
 }
 
@@ -201,6 +208,7 @@ module.exports = {
   isAllowedExternalUrl,
   isApplicationUrl,
   isChatGPTSettingsShortcut,
+  isNewWindowShortcut,
   isTrustedNavigationUrl,
   loadScriptManifest,
   normalizeSettings,

@@ -69,20 +69,23 @@ function readExternalOpens(app) {
   return app.evaluate(() => globalThis.__externalOpens || []);
 }
 
-function clickMenuItem(app, label, options) {
-  return app.evaluate(({ Menu }, payload) => {
+// Optional owner IDs exercise Electron's native menu target argument without
+// changing the existing checkbox-options calling convention.
+function clickMenuItem(app, label, options, windowId) {
+  return app.evaluate(({ BrowserWindow, Menu }, payload) => {
     const item = Menu.getApplicationMenu().items[0].submenu.items.find(
       (entry) => entry.label === payload.label
     );
     if (!item) {
       throw new Error(`Menu item not found: ${payload.label}`);
     }
-    item.click(payload.options);
-  }, { label, options });
+    if (payload.windowId === undefined) item.click(payload.options);
+    else item.click(payload.options || item, BrowserWindow.fromId(payload.windowId));
+  }, { label, options, windowId });
 }
 
-function clickZoomItem(app, label) {
-  return app.evaluate(({ Menu }, payload) => {
+function clickZoomItem(app, label, windowId) {
+  return app.evaluate(({ BrowserWindow, Menu }, payload) => {
     const zoom = Menu.getApplicationMenu().items[0].submenu.items.find(
       (entry) => entry.label === "Zoom"
     );
@@ -90,14 +93,16 @@ function clickZoomItem(app, label) {
     if (!item) {
       throw new Error(`Zoom item not found: ${payload.label}`);
     }
-    item.click();
-  }, { label });
+    if (payload.windowId === undefined) item.click();
+    else item.click(item, BrowserWindow.fromId(payload.windowId));
+  }, { label, windowId });
 }
 
-function getZoomFactor(app) {
-  return app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].webContents.getZoomFactor()
-  );
+function getZoomFactor(app, windowId) {
+  return app.evaluate(({ BrowserWindow }, windowId) => {
+    const window = windowId === undefined ? BrowserWindow.getAllWindows()[0] : BrowserWindow.fromId(windowId);
+    return window.webContents.getZoomFactor();
+  }, windowId);
 }
 
 module.exports = {

@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-12-03
+
+### Added
+
+- **New Window** in the Application menu and `Ctrl+N` open a fresh ChatGPT window for simultaneous chats, sharing the same sign-in, cookies and cache without interrupting existing windows. Additional windows close normally; the original window keeps its tray behavior, and Quit closes every window.
+- `Alt+P` opens Projects and `Alt+S` opens Schedule through the site's navigation actions. Both shortcuts act in the focused window, work while typing and with Vimium disabled, and ignore held-key repeats.
+
 ## [2.0.0] - 2026-11-29
 
 ### Changed
