@@ -28,10 +28,14 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - name: Prepare hosted test environment
+        id: prepare
         run: bash scripts/prepare-release-env.sh test
       - name: Quick unit checks
+        id: unit
         run: npm run test:unit
+      # Collect both independent results after setup; either failure still blocks build.
       - name: Fixture smoke check
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: npm run test:integration -- test/integration/app.electron.spec.js --grep "uses the isolated fixture while retaining the production window security model"
 
   build:

@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const vm = require("node:vm");
-const { checkEnvironment, checkDisplay } = require("../../scripts/release-preflight.cjs");
+const { checkEnvironment, checkDisplay, checkPreflight } = require("../../scripts/release-preflight.cjs");
 const root = path.resolve(__dirname, "../..");
 
 function fixture(t) {
@@ -55,7 +55,7 @@ test("preflight checks declared dependencies, real D-Bus readiness and manifest-
   assert(!input.calls.some(([, args]) => args.includes("install") || args.includes("update")));
 });
 
-for (const fault of ["node", "system", "lock", "dependency"]) test(`environment drift fails before native checks (${fault})`, t => {
+for (const fault of ["node", "system", "lock", "dependency"]) test(`environment drift fails while safe independent checks finish (${fault})`, t => {
   const input = fixture(t);
   if (fault === "node") input.nodeVersion = "0.0.1";
   if (fault === "system") input.operatingSystem = "ID=other\n";
@@ -66,7 +66,79 @@ for (const fault of ["node", "system", "lock", "dependency"]) test(`environment 
   }
   if (fault === "dependency") fs.writeFileSync(path.join(input.dependencies, "sample/package.json"), '{"version":"2.0.0"}');
   assert.throws(() => checkEnvironment(input), /differs|Debian/);
-  assert.equal(input.calls.length, 0);
+  if (fault === "system") assert.equal(input.calls.length, 0);
+  else assert(input.calls.some(([command]) => command === "npm"));
+});
+
+test("preflight collects concurrent prerequisite failures before blocking a dependent display", async t => {
+  const input = fixture(t), normal = input.run;
+  input.nodeVersion = "0.0.1";
+  fs.writeFileSync(path.join(input.dependencies, "sample/package.json"), '{"version":"2.0.0"}');
+  input.run = (command, args) => {
+    if (command === "dbus-send") throw Error("system D-Bus unavailable");
+    if (command === "flatpak" && args[0] === "info") throw Error("not installed");
+    return normal(command, args);
+  };
+  await assert.rejects(checkPreflight({ ...input, display: () => assert.fail("dependent display must not launch") }), error => {
+    assert(error instanceof AggregateError); assert.equal(error.errors.length, 6);
+    for (const finding of ["Node version differs", "Prepared dependency differs: sample", "system D-Bus unavailable",
+      "org.example.Platform/x86_64/99.01", "org.example.Sdk/x86_64/99.01", "org.example.BaseApp/x86_64/99.02", "BLOCKED Display/sandbox"]) {
+      assert(error.message.includes(finding), finding);
+    }
+    return true;
+  });
+});
+
+test("missing tools block their probes without hiding independent failures", async t => {
+  const input = fixture(t), normal = input.run;
+  let displays = 0;
+  input.run = (command, args) => {
+    if (command === "bash" && ["command -v xvfb-run", "command -v dbus-send", "command -v flatpak"].includes(args.at(-1))) throw Error("tool missing");
+    return normal(command, args);
+  };
+  await assert.rejects(checkPreflight({ ...input, display: async () => { displays++; } }), error => {
+    for (const finding of ["FAIL xvfb-run", "FAIL dbus-send", "FAIL flatpak", "BLOCKED System D-Bus", "BLOCKED Flatpak architecture", "BLOCKED Installed Flatpak sdk", "BLOCKED Display/sandbox"]) {
+      assert(error.message.includes(finding), finding);
+    }
+    return true;
+  });
+  assert.equal(displays, 0, "A missing display prerequisite must prevent launching its probe");
+  assert(!input.calls.some(([command]) => command === "dbus-send" || command === "flatpak"));
+  assert(input.calls.some(([command]) => command === "flatpak-builder"));
+});
+
+test("independent display failure is collected alongside missing Flatpak prerequisites", async t => {
+  const input = fixture(t), normal = input.run;
+  let displays = 0;
+  input.run = (command, args) => {
+    if (command === "flatpak" && args[0] === "info") throw Error("not installed");
+    return normal(command, args);
+  };
+  await assert.rejects(checkPreflight({ ...input, display: async () => { displays++; throw Error("display unavailable"); } }), error => {
+    assert.equal(error.errors.length, 4);
+    assert.match(error.message, /Installed Flatpak runtime/); assert.match(error.message, /Installed Flatpak sdk/);
+    assert.match(error.message, /Installed Flatpak base/); assert.match(error.message, /FAIL Display\/sandbox: display unavailable/);
+    return true;
+  });
+  assert.equal(displays, 1);
+});
+
+test("invalid package metadata blocks dependent checks but not tool and service checks", async t => {
+  const input = fixture(t);
+  fs.writeFileSync(path.join(input.directory, "package.json"), "null");
+  fs.writeFileSync(path.join(input.directory, "package-lock.json"), "not JSON");
+  await assert.rejects(checkPreflight({ ...input, display: () => assert.fail("must not launch") }), error => {
+    assert.match(error.message, /FAIL package.json/); assert.match(error.message, /FAIL package-lock.json/);
+    assert.match(error.message, /BLOCKED Installed dependency versions/); assert.match(error.message, /BLOCKED Display\/sandbox/);
+    return true;
+  });
+  assert(input.calls.some(([command]) => command === "dbus-send"));
+});
+
+test("a passing preflight checks the display once and returns the collected versions", async t => {
+  let displays = 0;
+  const result = await checkPreflight({ ...fixture(t), display: async () => { displays++; } });
+  assert.equal(displays, 1); assert.equal(result.runtimeBranch, "99.01");
 });
 
 for (const fault of ["dbus", "runtime", "sdk", "base"]) test(`missing prerequisite fails without installation or service repair (${fault})`, t => {
@@ -147,6 +219,13 @@ test("the renderer probe starts under Electron's default-app loader", () => {
 test("a failed display launch still removes its private profile", async t => {
   const input = fixture(t);
   await assert.rejects(checkDisplay({ ...input, launch: () => { throw Error("display launch unavailable"); }, stop: async () => {} }), /display launch unavailable/);
+  assert.deepEqual(fs.readdirSync(path.resolve(input.directory, "../internal")), []);
+});
+
+test("display cleanup removes the private profile even when stopping its child fails", async t => {
+  const input = fixture(t);
+  await assert.rejects(checkDisplay({ ...input, launch: () => { throw Error("launch unavailable"); },
+    stop: async () => { throw Error("stop failed"); } }), /stop failed/);
   assert.deepEqual(fs.readdirSync(path.resolve(input.directory, "../internal")), []);
 });
 

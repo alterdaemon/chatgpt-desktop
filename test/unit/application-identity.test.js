@@ -95,7 +95,8 @@ test("one test-to-build-to-publish workflow uses quick smoke checks without repl
   assert.match(workflow, /^  publish:\n    needs: build$/m);
   assert.match(workflow, /run: npm run test:integration -- test\/integration\/app\.electron\.spec\.js --grep "uses the isolated fixture while retaining the production window security model"/);
   assert.doesNotMatch(workflow, /run: npm test\s*$|npm run test:live|npm run test:packages|run: npm run test:integration\s*$|CHATGPT_TEST_|SPECSHELL_LIVE_PROFILE|secrets\.|npm run validate:flatpak:release/m);
-  assert.doesNotMatch(command, /npm test|npm run|install-electron|workflow.*run|registration-token|actions\/runners/);
+  assert.doesNotMatch(command, /npm test|npm run|install-electron|registration-token|actions\/runners/);
+  assert.doesNotMatch(command, /['"]workflow['"]\s*,\s*['"]run['"]|\bgh\s+workflow\s+run\b/, "Release recovery must not dispatch another workflow");
   assert.match(command, /'--event', 'push'/);
   for (const match of workflow.matchAll(/uses: ([^\s]+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);
 });

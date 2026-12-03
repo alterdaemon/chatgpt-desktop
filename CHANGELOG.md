@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.3] - 2026-12-03
+
+### Fixed
+
+- Release preflight reports independent prerequisite failures together and identifies checks blocked by missing prerequisites.
+- Release checks collect fixture-smoke results after unit-test failures without allowing failed checks to reach packaging or publication.
+- Explicit release recovery reuses the same unpublished version and tag after repairs, while protecting published releases and verified package files.
+
 ## [2.1.2] - 2026-12-03
 
 ### Added

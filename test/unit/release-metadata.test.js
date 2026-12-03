@@ -221,7 +221,7 @@ test("checksum CLI writes exact filename sidecars usable by sha256sum without Gi
     const result = generate();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split("\n"), files.map(name => name + ".sha256"));
-    const taggedChangelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8").replace("### Added", "### Added\n\n- Tagged source marker.");
+    const taggedChangelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8").replace(/^### [^\n]+$/m, "$&\n\n- Tagged source marker.");
     const context = { repository: "example/project", commit, previousTag: "v0.0.1", changelog: taggedChangelog };
     const prepared = spawnSync(process.execPath, [path.join(root, "scripts/release-metadata.cjs")], {
       encoding: "utf8", input: JSON.stringify(context), env: { ...process.env, PACKAGE_DIRECTORY: work },

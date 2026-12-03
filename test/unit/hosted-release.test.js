@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
+const vm = require("node:vm");
 const root = path.resolve(__dirname, "../.."), sha = "a".repeat(40);
 
 function prepare(t, stage, fault = "") {
@@ -64,6 +65,29 @@ test("dependency installation failure stops once without downloading Electron or
   assert.equal(result.status, 23);
   assert.equal(result.calls.filter(call => call.startsWith("npm <ci>")).length, 1);
   assert(!result.calls.some(call => call.startsWith("npx ") || call.includes("release-preflight.cjs")));
+});
+
+test("the actual fixture condition collects an independent result after unit failure, never after failed setup or cancellation", () => {
+  const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8");
+  const testJob = workflow.slice(workflow.indexOf("  test:"), workflow.indexOf("  build:"));
+  assert.match(testJob, /- name: Prepare hosted test environment\n        id: prepare\n        run: bash scripts\/prepare-release-env\.sh test/);
+  const condition = testJob.match(/- name: Fixture smoke check\n        if: \$\{\{ (.+) \}\}/)?.[1];
+  assert(condition, "Fixture smoke needs an explicit dependency-aware condition");
+  for (const prepare of ["success", "failure", "skipped", "cancelled"]) {
+    for (const unit of ["success", "failure", "skipped"]) {
+      for (const cancelled of [false, true]) {
+        const selected = vm.runInNewContext(condition, { cancelled: () => cancelled,
+          steps: { prepare: { outcome: prepare }, unit: { outcome: unit } } });
+        assert.equal(selected, prepare === "success" && !cancelled, JSON.stringify({ prepare, unit, cancelled }));
+      }
+    }
+  }
+  assert.doesNotMatch(testJob, /continue-on-error:/, "Neither check may hide its failure");
+  assert.match(workflow, /^  build:\n    needs: test$/m);
+  assert.match(workflow, /^  publish:\n    needs: build$/m);
+  const upload = workflow.slice(workflow.indexOf("      - name: Upload built release outputs"), workflow.indexOf("  publish:"));
+  assert.doesNotMatch(upload, /if:.*(?:always|failure|!cancelled)/, "Partial outputs must never become release artifacts");
+  assert.match(upload, /if-no-files-found: error/);
 });
 
 test("hosted metadata derives its preceding stable tag from API records, not maintainer-local inputs", () => {

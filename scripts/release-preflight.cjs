@@ -23,35 +23,95 @@ if (process.type === "renderer") {
     const debian = /^ID="?debian"?$/m.test(operatingSystem);
     const hostedUbuntu = /^ID="?ubuntu"?$/m.test(operatingSystem) && /^VERSION_ID="?24\.04"?$/m.test(operatingSystem);
     assert(debian || hostedUbuntu, "Release preflight requires local Debian or hosted Ubuntu 24.04");
-    assert.equal(nodeVersion, fs.readFileSync(path.join(directory, ".node-version"), "utf8").trim(), "Node version differs from .node-version");
+    const passed = new Set(), failures = [], findings = [];
+    function probe(name, requires, action) {
+      const missing = requires.filter(prerequisite => !passed.has(prerequisite));
+      if (missing.length) {
+        findings.push(`BLOCKED ${name}: requires ${missing.join(", ")}`);
+        return;
+      }
+      try {
+        const value = action(); passed.add(name); return value;
+      } catch (error) {
+        const failure = new Error(`${name}: ${error.message}`);
+        failures.push(failure); findings.push(`FAIL ${failure.message}`);
+      }
+    }
+    probe("Node version", [], () => assert.equal(nodeVersion, fs.readFileSync(path.join(directory, ".node-version"), "utf8").trim(), "Node version differs from .node-version"));
     const read = name => fs.readFileSync(path.join(directory, name));
-    assert(read("package-lock.json").equals(fs.readFileSync(path.join(dependencies, "..", "package-lock.json"))), "Prepared dependency lockfile differs from the release checkout");
-    const lock = JSON.parse(read("package-lock.json"));
-    const pkg = JSON.parse(read("package.json"));
-    for (const name of Object.keys(pkg.devDependencies)) {
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dependencies, name, "package.json"))).version,
-        lock.packages[`node_modules/${name}`].version, `Prepared dependency differs: ${name}`);
+    const pkg = probe("package.json", [], () => {
+      const value = JSON.parse(read("package.json"));
+      assert(value?.devDependencies && typeof value.devDependencies === "object" && !Array.isArray(value.devDependencies), "Missing dependency declarations");
+      return value;
+    });
+    const lock = probe("package-lock.json", [], () => {
+      const value = JSON.parse(read("package-lock.json")); assert(value?.packages, "Missing locked packages"); return value;
+    });
+    probe("Prepared lockfile", ["package-lock.json"], () => assert(read("package-lock.json").equals(fs.readFileSync(path.join(dependencies, "..", "package-lock.json"))), "Prepared dependency lockfile differs from the release checkout"));
+    const installed = [];
+    if (passed.has("package.json") && passed.has("package-lock.json")) {
+      for (const name of Object.keys(pkg.devDependencies)) {
+        installed.push(`Dependency ${name}`);
+        probe(`Dependency ${name}`, [], () => assert.equal(JSON.parse(fs.readFileSync(path.join(dependencies, name, "package.json"))).version,
+          lock.packages[`node_modules/${name}`].version, `Prepared dependency differs: ${name}`));
+      }
+    } else findings.push("BLOCKED Installed dependency versions: requires package.json and package-lock.json");
+    for (const tool of ["xvfb-run", "xdotool", "dbus-send", ...(stage === "build" ? ["flatpak", "flatpak-builder"] : [])]) {
+      probe(tool, [], () => run("bash", ["-c", `command -v ${tool}`]));
     }
-    for (const tool of ["xvfb-run", "xdotool", "dbus-send"]) run("bash", ["-c", `command -v ${tool}`]);
-    run("dbus-send", ["--system", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.GetId"]);
-    const versions = { node: nodeVersion, npm: run("npm", ["--version"]), stage };
-    if (stage === "test") return versions;
-    const manifest = read("packaging/flatpak/release/io.github.specarchitect.specshell.yml").toString();
-    const architecture = run("flatpak", ["--default-arch"]);
-    assert.equal(architecture, "x86_64", "Release preflight supports the project's x64 packages");
-    const branch = manifestValue(manifest, "runtime-version");
-    for (const [name, version, scopes] of [
-      [manifestValue(manifest, "runtime"), branch, ["--user", "--system"]],
-      [manifestValue(manifest, "sdk"), branch, ["--user", "--system"]],
-      [manifestValue(manifest, "base"), manifestValue(manifest, "base-version"), ["--user"]],
-    ]) {
-      const installed = scopes.some(scope => {
-        try { return Boolean(run("flatpak", ["info", scope, "--show-location", `${name}/${architecture}/${version}`])); }
-        catch { return false; }
+    probe("System D-Bus", ["dbus-send"], () => run("dbus-send", ["--system", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.GetId"]));
+    probe("Environment overrides", [], () => {
+      const overrides = ["ELECTRON_RUN_AS_NODE", "ELECTRON_DISABLE_SANDBOX", "NODE_OPTIONS"].filter(key => process.env[key]);
+      assert.equal(overrides.length, 0, `Unset ${overrides.join(", ")} before release verification`);
+    });
+    const versions = { node: nodeVersion, npm: probe("npm", [], () => run("npm", ["--version"])), stage };
+    if (stage === "build") {
+      const manifest = probe("Flatpak manifest", [], () => read("packaging/flatpak/release/io.github.specarchitect.specshell.yml").toString());
+      const architecture = probe("Flatpak architecture", ["flatpak"], () => {
+        const value = run("flatpak", ["--default-arch"]);
+        assert.equal(value, "x86_64", "Release preflight supports the project's x64 packages"); return value;
       });
-      assert(installed, `Missing Flatpak prerequisite: ${name}/${architecture}/${version}${scopes.length === 1 ? " (user installation required)" : ""}`);
+      const fields = {};
+      for (const key of ["runtime", "runtime-version", "sdk", "base", "base-version"]) {
+        fields[key] = probe(`Flatpak ${key}`, ["Flatpak manifest"], () => manifestValue(manifest, key));
+      }
+      for (const [key, versionKey, scopes] of [["runtime", "runtime-version", ["--user", "--system"]],
+        ["sdk", "runtime-version", ["--user", "--system"]], ["base", "base-version", ["--user"]]]) {
+        probe(`Installed Flatpak ${key}`, ["Flatpak architecture", `Flatpak ${key}`, `Flatpak ${versionKey}`], () => {
+          const reference = `${fields[key]}/${architecture}/${fields[versionKey]}`;
+          const available = scopes.some(scope => {
+            try { return Boolean(run("flatpak", ["info", scope, "--show-location", reference])); }
+            catch { return false; }
+          });
+          assert(available, `Missing Flatpak prerequisite: ${reference}${scopes.length === 1 ? " (user installation required)" : ""}`);
+        });
+      }
+      versions.flatpak = probe("Flatpak version", ["flatpak"], () => run("flatpak", ["--version"]));
+      versions.flatpakBuilder = probe("Flatpak builder version", ["flatpak-builder"], () => run("flatpak-builder", ["--version"]));
+      versions.runtimeBranch = fields["runtime-version"];
     }
-    return { ...versions, flatpak: run("flatpak", ["--version"]), flatpakBuilder: run("flatpak-builder", ["--version"]), runtimeBranch: branch };
+    if (failures.length) {
+      const error = new AggregateError(failures, `Release preflight failed:\n${findings.join("\n")}`);
+      error.displayReady = ["Node version", "package.json", "package-lock.json", "Prepared lockfile", ...installed,
+        "xvfb-run", "System D-Bus", "Environment overrides"].every(name => passed.has(name));
+      throw error;
+    }
+    return versions;
+  }
+
+  async function checkPreflight({ display = checkDisplay, ...options } = {}) {
+    let versions, failure;
+    try { versions = checkEnvironment(options); }
+    catch (error) { if (!(error instanceof AggregateError)) throw error; failure = error; }
+    if (!failure || failure.displayReady) {
+      try { await display(options); }
+      catch (error) {
+        if (!failure) failure = new AggregateError([], "Release preflight failed:");
+        failure.errors.push(error); failure.message += `\nFAIL Display/sandbox: ${error.message}`;
+      }
+    } else failure.message += "\nBLOCKED Display/sandbox: requires matching Node/dependencies, xvfb-run, system D-Bus and safe environment overrides";
+    if (failure) throw failure;
+    return versions;
   }
 
   async function checkDisplay({ directory = root, dependencies = path.join(directory, "node_modules"),
@@ -91,8 +151,8 @@ if (process.type === "renderer") {
       finally {
         if (interrupt) { process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", interrupt); }
         if (descriptor !== undefined) fs.closeSync(descriptor);
+        fs.rmSync(work, { recursive: true, force: true });
       }
-      fs.rmSync(work, { recursive: true, force: true });
     }
   }
 
@@ -118,13 +178,12 @@ if (process.type === "renderer") {
     } catch (error) { console.error(error.message); app.exit(1); }
   }
 
-  module.exports = { checkEnvironment, checkDisplay };
+  module.exports = { checkEnvironment, checkDisplay, checkPreflight };
   if (require.main === module || (process.versions.electron && path.resolve(process.argv[1] || "") === __filename)) {
     if (process.versions.electron) probeRenderer();
     else (async () => {
       assert(process.argv.length === 2 || process.argv.length === 3, "Usage: release-preflight.cjs [test|build]");
-      const versions = checkEnvironment({ stage: process.argv[2] || "build" });
-      await checkDisplay();
+      const versions = await checkPreflight({ stage: process.argv[2] || "build" });
       console.log(`Release preflight passed: ${JSON.stringify(versions)}; D-Bus/display/sandbox ready`);
     })().catch(error => { console.error(error.message); process.exitCode = 1; });
   }

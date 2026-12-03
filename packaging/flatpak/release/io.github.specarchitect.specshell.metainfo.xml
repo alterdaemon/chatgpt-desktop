@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.1.3" date="2026-12-03">
+      <description>
+        <p>Report independent release prerequisites together and collect complete smoke-check results. Recover unpublished release attempts under the same version and tag while protecting published releases.</p>
+      </description>
+    </release>
     <release version="2.1.2" date="2026-12-03">
       <description>
         <p>Check built packages with isolated profiles and automatic cleanup. Verify release downloads before publication and include complete dated changelog notes.</p>
