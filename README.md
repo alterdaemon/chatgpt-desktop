@@ -283,7 +283,7 @@ Use `Save Settings` if you want the current zoom level to persist across restart
 
 ## Tests
 
-Run tests on Linux using Node 24. Install the virtual display server once, then run the full suite:
+Run tests on Linux using the exact Node version in [`.node-version`](.node-version). Install the virtual display server once, then run the full suite:
 
 ```bash
 sudo apt install -y xvfb
@@ -395,6 +395,8 @@ npm run test:packages
 The Flatpak build includes its matching validation; CI does not separately invoke `npm run build:checksums`. Test and build run on two guarded one-job runners in the same prepared Debian environment, reusing matching dependencies; test reuses the retained live profile. Isolated checkouts keep existing published package files untouched. Avoid an extra local full release rehearsal immediately before CI, not required local implementation tests or actual GitHub tests. There is no duplicate hosted test/build round or second workflow. Retry only failed or invalidated work with authorization.
 
 Once required local implementation checks pass and the guarded runners are prepared, the operator's direct release order permits running `scripts/release.sh` locally to push the release tag and watch this workflow. The command does not run tests/builds, upload packages, use `BUILD_EXEC` or dispatch another workflow. Personal GitHub CLI authorization stays in the local system keyring, never the build container.
+
+A shared offline preflight runs before runner registration/tag publication and in each test/build checkout. It checks the pinned Node version, prepared dependencies, Flatpak prerequisites, system D-Bus and an isolated sandboxed Electron display, then reports tool versions. It neither repeats the suites nor contacts the signed-in account; failures stop before release execution rather than triggering automatic repairs or retries.
 
 Notes contain the complete tagged changelog entry with its version/date, a link to the tagged full changelog and a Full Changelog comparison with the preceding published stable tag. Packages are:
 

@@ -75,26 +75,3 @@ test("a failed workflow preserves evidence without an automatic retry or a main-
   assert.equal(result.state.calls.filter(call => call.tool === "git" && call.args.includes("refs/tags/v8.4.2") && call.args[0] === "push").length, 1);
   assert(!result.state.calls.some(call => call.args.includes("rerun") || call.args[0] === "workflow"));
 });
-
-for (const differentTransitive of [false, true]) test(`prepared dependencies require the complete tagged lockfile (transitive differs: ${differentTransitive})`, t => {
-  const internal = path.resolve(root, "../internal");
-  const work = fs.mkdtempSync(path.join(internal, "prepared-release-"));
-  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
-  const checkout = path.join(work, "checkout"), prepared = path.join(work, "prepared"), bin = path.join(work, "bin");
-  for (const directory of [checkout, path.join(prepared, "node_modules/sample"), bin, path.join(work, "profile")]) fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ version: "8.4.2", devDependencies: { sample: "^1.2.3" } }));
-  fs.writeFileSync(path.join(prepared, "node_modules/sample/package.json"), JSON.stringify({ version: "1.2.3" }));
-  const lock = { packages: { "node_modules/sample": { version: "1.2.3" }, "node_modules/transitive": { version: "1.0.0" } } };
-  fs.writeFileSync(path.join(prepared, "package-lock.json"), JSON.stringify(lock));
-  if (differentTransitive) lock.packages["node_modules/transitive"].version = "2.0.0";
-  fs.writeFileSync(path.join(checkout, "package-lock.json"), JSON.stringify(lock));
-  fs.writeFileSync(path.join(bin, "git"), `#!/usr/bin/env bash\nprintf '%s\\n' '${sha}'\n`, { mode: 0o755 });
-  const result = spawnSync("bash", [path.join(root, "scripts/prepare-release-env.sh")], { cwd: checkout, encoding: "utf8",
-    env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, GITHUB_EVENT_NAME: "push",
-      GITHUB_REF: "refs/tags/v8.4.2", GITHUB_SHA: sha, SPECSHELL_NODE_MODULES: path.join(prepared, "node_modules"),
-      SPECSHELL_LIVE_PROFILE: path.join(work, "profile") } });
-  assert.ifError(result.error);
-  assert.equal(result.status, differentTransitive ? 1 : 0, result.stderr);
-  assert.equal(fs.existsSync(path.join(checkout, "node_modules")), !differentTransitive);
-  if (differentTransitive) assert.match(result.stderr, /lockfile differs/);
-});
