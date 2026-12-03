@@ -67,6 +67,8 @@ sudo apt install -y libnss3 libatk-bridge2.0-0 libgtk-3-0 libxss1 libasound2
 
 ## Install
 
+For development, use the Node version in [`.node-version`](.node-version).
+
 ```bash
 npm ci
 npx install-electron --no
@@ -74,24 +76,14 @@ npx install-electron --no
 
 ## Flatpak runtime prerequisites
 
-To build either Flatpak track locally, or install the official release bundle, make sure Flatpak, Flatpak Builder, desktop file validation, and AppStream validation tools are available:
+For local Flatpak builds:
 
 ```bash
-sudo apt update
 sudo apt install -y flatpak flatpak-builder desktop-file-utils appstream python3
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.electronjs.Electron2.BaseApp//26.08
-```
-
-After the system packages are installed, you can bootstrap the Flatpak remote and runtimes with:
-
-```bash
 npm run setup:flatpak
 ```
 
-By default this installs runtimes for the current user. If you prefer a system-wide install, run `FLATPAK_INSTALL_SCOPE=system npm run setup:flatpak`.
-
-The release bundle flow uses these runtimes. The Flathub packaging track is paused and still pins its own older runtime and Electron version.
+Setup installs the release manifest's runtimes for the current user.
 
 ## Run the app
 
@@ -101,14 +93,15 @@ npm start
 
 ## Install the Flatpak release artifact
 
-Official tagged releases also attach a `.flatpak` bundle alongside the `.AppImage` and `.deb` files.
-
-This release bundle flow is separate from the Flathub packaging track in `packaging/flatpak/flathub/`, which builds from a pinned source archive for review and submission work.
+With Flatpak installed, download the `.flatpak` bundle from the [latest release](https://github.com/specArchitect/specShell/releases/latest), then:
 
 ```bash
-flatpak install --user ./dist/specshell_<version>_<arch>.flatpak
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./specshell_<version>_<arch>.flatpak
 flatpak run io.github.specarchitect.specshell
 ```
+
+Tray and global shortcuts depend on desktop support. Without a tray, closing the window quits the app.
 
 ## First launch
 
@@ -283,38 +276,15 @@ Use `Save Settings` if you want the current zoom level to persist across restart
 
 ## Tests
 
-Run tests on Linux using the exact Node version in [`.node-version`](.node-version). Install the virtual display server once, then run the full suite:
+Electron tests need `xvfb` (`sudo apt install -y xvfb`). Choose a suite, or use `npm test` for all three:
 
 ```bash
-sudo apt install -y xvfb
-npm ci
-npx install-electron --no
-npm test
+npm run test:unit         # Fast, offline checks
+npm run test:integration  # Electron fixtures; no account
+npm run test:live         # Real ChatGPT account and network required
 ```
 
-`npm test` runs all three suites in order:
-
-- `npm run test:unit` covers settings normalization, zoom clamping, the external URL policy, and user-script manifests. No display or network access is required.
-- `npm run test:integration` launches the sandboxed Electron app against a local fixture page and needs no account. It covers custom CSS and user-script injection, application menu actions, zoom limits, spellcheck, settings persistence and recovery from a damaged settings file, the Vimium-style navigation keys and link hint modes, and the renderer security boundaries.
-- `npm run test:live` signs in to ChatGPT and checks a real assistant reply. It needs an account and network access.
-
-Account-dependent tests must be named `live-*.spec.js`. The live project selects `**/live-*.spec.js`, and the integration project excludes it, keeping new account tests out of hosted CI. Local `npm test` still runs all three suites.
-
-After building all three Linux packages, `npm run test:packages` checks their launchers, bundled sources, security and shortcut defaults without an account. It needs `xvfb-run`, `xdotool` and the Flatpak prerequisites above; its temporary profiles and private Flatpak installation are cleaned automatically. Set `PACKAGE_DIRECTORY` to check packages outside `dist/`.
-
-Required local unit, fixture, live and package-flow checks remain mandatory. Packaging or launcher changes require affected complete local package checks; reuse valid unaffected results rather than rebuilding or relaunching unchanged packages just to publish. GitHub's quick checks do not replace broad local acceptance.
-
-`npm run build:checksums` independently generates a `.sha256` sidecar for each built package without GitHub access. Each sidecar uses the complete package filename followed by `.sha256`. In CI, manifest generation writes the sidecars in the same hash pass instead of running this command separately.
-
-All required local implementation checks, including applicable live ChatGPT checks, must pass before a direct operator release order authorizes the `v*` tag push starting **Release**: `test -> build -> publish`. Reuse valid unaffected local results; do not skip missing or invalidated checks. All three Actions jobs run on GitHub-hosted Ubuntu 24.04; no self-hosted runners are used.
-
-Hosted tests run the existing fast unit suite and one account-free fixture smoke, not full fixture coverage or live checks. Both badges report the release workflow's push-event status: quick tests, builds, artifact metadata checks and publication verification, not individual-job status or broad local acceptance. CI does not launch-test packages. Old publication-only runs do not count. Branch pushes, pull requests and manual dispatches start no release jobs.
-
-Playwright's test runner and CLI are installed through `@playwright/test`. Fixture-backed checks can use `npx playwright test --project=integration --debug` for interactive diagnosis; real-site live checks remain debugger-free.
-
-Live checks run locally only. They read `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD`, sign in once in a separate Electron run and retain an ignored profile for later runs. Each passing run sends one short prompt, leaving a conversation in the account's history. Without an account, run `npm run test:unit && npm run test:integration`; applicable application changes and release acceptance still require local live checks.
-
-The optional local `CHATGPT_TEST_SESSION_COOKIES` input can bootstrap isolated sessions using unexpired first-party authentication and device-context cookies, never Cloudflare challenge or analytics cookies. It does not replace the real prompt-and-reply check. Never commit or log session material. No Actions job receives ChatGPT credentials, cookies, profiles or session secrets.
+Live tests run locally without a debugger. Set `CHATGPT_TEST_EMAIL` and `CHATGPT_TEST_PASSWORD` for initial sign-in; later runs reuse the session. Each passing run adds a test conversation. Never commit credentials or profiles.
 
 ## Build Linux packages
 
@@ -322,9 +292,7 @@ The optional local `CHATGPT_TEST_SESSION_COOKIES` input can bootstrap isolated s
 npm run build:linux
 ```
 
-Build outputs are generated in `dist/`:
-- `.AppImage`
-- `.deb`
+Outputs: `.AppImage` and `.deb` packages in `dist/`.
 
 ## Build the GitHub-release Flatpak bundle
 
@@ -332,97 +300,30 @@ Build outputs are generated in `dist/`:
 npm run build:flatpak:release
 ```
 
-This command:
+Validates metadata and repackages `dist/linux-unpacked/` into a `.flatpak` in `dist/`. The unpacked app is built if missing; rebuild it with `npm run build:linux` after source changes.
 
-- validates the Flatpak desktop metadata
-- reads release Flatpak packaging sources from `packaging/flatpak/release/`
-- reuses `dist/linux-unpacked/` when it already exists, otherwise builds the unpacked Electron app there
-- stores Flatpak builder cache and checksums in `dist/.flatpak-builder/`
-- writes temporary Flatpak build state into `dist/flatpak-build/`
-- packages the Flatpak repo into `dist/flatpak-repo/`
-- exports a `.flatpak` bundle into `dist/`
-
-`npm run build:flatpak` remains available as an alias for this release-oriented flow.
-
-If you only want to validate the Flatpak metadata and manifest before building, run:
+After building all three formats, check them and generate checksums:
 
 ```bash
-npm run validate:flatpak:release
+npm run test:packages     # Requires xdotool and the Flatpak prerequisites
+npm run build:checksums
 ```
-
-`npm run validate:flatpak-assets` remains available as an alias for this release-oriented validation step.
-
-Project Flatpak tracks:
-
-- `packaging/flatpak/release/` contains the GitHub-release-oriented Flatpak bundle flow that repackages `dist/linux-unpacked/`.
-- `packaging/flatpak/flathub/` contains the Flathub-oriented manifest that installs pinned release sources and an explicit Electron runtime with BaseApp's sandbox integration.
 
 ## Build the Flathub Flatpak track
 
-This track remains **paused and unfinished**. Its identity assets are prepared for specShell, but its historical source/checksum, runtime and release metadata are not finalized for 2.0.0. Do not submit it or treat the draft as an installable current release. Full validation, source-pin/runtime finalization, builds and launch checks remain separate work.
-
-After that finalization, its maintained commands are:
-
-```bash
-npm run validate:flatpak:flathub
-npm run build:flatpak:flathub
-```
-
-This track:
-
-- reads Flathub packaging assets from `packaging/flatpak/flathub/`
-- downloads the checksum-pinned GitHub release source archive instead of using `dist/linux-unpacked/`
-- stages the app's source files under `/app/lib/io.github.specarchitect.specshell/` and runs them with a checksum-pinned official Electron runtime matching `package-lock.json` when finalized
-- writes temporary builder state to `dist/flathub-flatpak-build/`
-- writes the Flatpak repo to `dist/flathub-flatpak-repo/`
-- exports a local test bundle to `dist/flathub/`
-
-Flatpak-specific behavior notes:
-
-- Tray support is best-effort. If the desktop session or sandbox does not allow tray integration, closing the main window quits the app instead of hiding it in the background.
-- Global show/hide shortcuts can be unavailable when the desktop portal stack does not expose global shortcut registration.
-- App settings, custom CSS, and custom scripts stay inside the Flatpak sandbox's XDG-managed directories rather than using broad home-directory access.
+**Paused and unfinished.** The separate source-build track in `packaging/flatpak/flathub/` is not ready for current releases or submission. Use the GitHub-release bundle above.
 
 ## GitHub Release Flow
 
-Complete all required relevant local implementation checks, reuse valid unaffected results, and review and commit the frozen candidate. Only a direct operator release order authorizes pushing the `v*` tag that starts **Release** (`.github/workflows/release.yml`), with three sequential jobs:
+After required local checks pass (including live ChatGPT and applicable package checks), an operator-approved `v*` tag starts one workflow on GitHub-hosted Ubuntu 24.04:
 
-1. **`test`** reuses the existing fast, account-free unit suite and one fixture smoke, without a custom test project or npm wrapper. This is not full local coverage:
+1. **Test:** fast unit suite and one offline fixture smoke. Live and package-launch tests stay local; account credentials and profiles never go to CI.
+2. **Build:** AppImage, Debian and release Flatpak packages once, with checksum files.
+3. **Publish:** verify and publish those exact artifacts without rebuilding.
 
-```bash
-npm run test:unit
-npm run test:integration -- test/integration/app.electron.spec.js --grep "uses the isolated fixture while retaining the production window security model"
-```
+For an approved new version committed on `main`, `./scripts/release.sh` pushes its tag and watches the workflow; it requires keyring-backed GitHub CLI authentication. Branch pushes, pull requests and manual dispatches do not start releases.
 
-2. **`build`** requires passing tests, then runs the following once and generates the release manifest and checksum sidecars in one hash pass:
-
-```bash
-npm run build:linux
-npm run build:flatpak:release
-```
-
-CI runs no additional fixture/project coverage, live checks or `npm run test:packages`. Preflight checks required tools and sandbox/display readiness; metadata verifies artifact names, sizes and hashes. These checks do not prove packaged application flows. Required broad local acceptance must already pass, with valid unaffected results reused.
-
-3. **`publish`** requires the build, downloads its artifact containing the three packages, three checksum sidecars and manifest, and independently verifies tagged source, complete notes, checksums and API asset sizes/digests before publishing those exact checked bytes as stable/latest. This hosted job treats the artifact as data and executes no repository/build-supplied code with write credentials.
-
-Every job uses GitHub-hosted `ubuntu-24.04`. Test and build use separate clean VMs with pinned checkout/setup-node actions, the exact `.node-version`, npm download caching and fresh locked dependency installs. They share no local dependencies, account profiles or services. Test preparation needs native GUI/display/sandbox prerequisites, not Flatpak SDKs; build additionally installs the release manifest's Flatpak Platform/SDK/user BaseApp.
-
-The Flatpak build includes its matching validation; CI does not separately invoke `npm run build:checksums`. Isolated hosted checkouts leave existing published packages untouched. Do not add an extra local full release rehearsal or second workflow; this does not waive required local implementation checks. Retry only failed or invalidated work with authorization, never automatically.
-
-After required local checks pass, the operator's direct release order permits running `scripts/release.sh` locally to push the approved branch/tag and watch this workflow. No local runner setup is needed or permitted. The command does not run tests/builds, upload packages, use `BUILD_EXEC` or dispatch another workflow. Personal GitHub CLI authorization stays in the local system keyring; Actions uses ephemeral job tokens only.
-
-Hosted `scripts/prepare-release-env.sh test` or `build` guards the hosted environment and release tag/SHA before provisioning, then runs `npm ci --ignore-scripts` and `npx install-electron --no`. Shared offline preflight checks exact Node, installed dependencies, system D-Bus, display and renderer sandbox; only build requires Flatpak prerequisites. It contacts no ChatGPT account and runs no suites/builds. Local checks keep their existing Linux environment.
-
-Notes contain the complete tagged changelog entry with its version/date, a link to the tagged full changelog and a Full Changelog comparison with the preceding published stable tag. Packages are:
-
-- `.AppImage` for most modern Linux distributions
-- `.deb` for Debian stable / Ubuntu `amd64`
-- `.flatpak` bundle for Flatpak-capable Linux desktops
-- one `<complete-package-filename>.sha256` sidecar per package
-
-Ordinary release tags are immutable. Conflicting release data fails rather than being replaced, and failures are not automatically retried. For an existing stable release, the publisher verifies preserved assets and unchanged application/build sources read-only, without replacing assets or republishing; verification-build bytes can differ despite unchanged sources.
-
-Configuration changes do not authorize a release, tag/history changes or CI execution without a separate explicit operator order. The existing `v2.1.2` tag, release and uploaded assets remain unchanged. A test-only run does not verify hosted builds or publication, which require an explicit release order. No release workflow runs on `main`, another branch, a pull request or manual dispatch. The paused Flathub track remains separate.
+Both badges show the overall release workflow status, including publication—not individual job status, full local coverage or package-launch acceptance.
 
 ## Issues
 
