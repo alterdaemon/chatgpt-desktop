@@ -39,7 +39,7 @@ function fixture(t) {
     if (command === "flatpak" && args[0] === "info") return "/prepared/deployment";
     return "prepared-tool-version";
   };
-  return { directory, dependencies, operatingSystem: "ID=debian\n", run, calls };
+  return { directory, dependencies, operatingSystem: 'ID=debian\nVERSION_ID="13"\n', run, calls };
 }
 
 test("importing the shared preflight performs no checks, launches or scratch creation", () => {
@@ -266,16 +266,18 @@ test("hosted preparation installs locked dependencies before the shared check wi
   assert.doesNotMatch(script, /ln -s|SPECSHELL_NODE_MODULES|SPECSHELL_LIVE_PROFILE|npm test|--no-sandbox/);
 });
 
-test("hosted Ubuntu 24.04 supports test preflight without installing or requiring Flatpak SDKs", t => {
+test("Debian 13 job containers support test preflight without requiring Flatpak SDKs", t => {
   const input = fixture(t);
-  const result = checkEnvironment({ ...input, stage: "test", operatingSystem: 'ID=ubuntu\nVERSION_ID="24.04"\n' });
+  const result = checkEnvironment({ ...input, stage: "test" });
   assert.equal(result.stage, "test");
   assert(!input.calls.some(([command]) => ["flatpak", "flatpak-builder", "appstreamcli"].includes(command)));
 });
 
 test("unsupported hosted OS versions and unknown preflight stages are rejected", t => {
   const input = fixture(t);
-  assert.throws(() => checkEnvironment({ ...input, operatingSystem: 'ID=ubuntu\nVERSION_ID="22.04"\n' }), /Ubuntu 24\.04/);
+  for (const operatingSystem of ['ID=ubuntu\nVERSION_ID="24.04"\n', 'ID=debian\nVERSION_ID="12"\n']) {
+    assert.throws(() => checkEnvironment({ ...input, operatingSystem }), /Debian 13/);
+  }
   assert.throws(() => checkEnvironment({ ...input, stage: "other" }), /stage/);
   assert.equal(input.calls.length, 0);
 });

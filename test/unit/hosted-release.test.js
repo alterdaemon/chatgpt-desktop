@@ -4,6 +4,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const vm = require("node:vm");
+const yaml = require("js-yaml");
 const root = path.resolve(__dirname, "../.."), sha = "a".repeat(40);
 
 function prepare(t, stage, fault = "") {
@@ -17,12 +18,14 @@ printf '%s' "$name" >> "$CALLS"
 printf ' <%s>' "$@" >> "$CALLS"
 printf '\\n' >> "$CALLS"
 case "$name" in
+  cat) if [[ $FAULT == os ]]; then printf 'ID=ubuntu\\nVERSION_ID="24.04"\\n'; else printf 'ID=debian\\nVERSION_ID="13"\\n'; fi;;
+  id) if [[ $FAULT == root ]]; then echo 0; else echo 1001; fi;;
   node) if [[ "+$1" == +-p ]]; then printf '%s\\n' 8.4.2; fi;;
   git) printf '%s\\n' "\${FAKE_SHA}";;
   npm) if [[ \${FAULT} == install && $1 == ci ]]; then exit 23; fi;;
 esac
 `;
-  for (const name of ["sudo", "npm", "npx", "node", "git"]) fs.writeFileSync(path.join(bin, name), mock, { mode: 0o755 });
+  for (const name of ["sudo", "npm", "npx", "node", "git", "cat", "id"]) fs.writeFileSync(path.join(bin, name), mock, { mode: 0o755 });
   const result = spawnSync("bash", [path.join(root, "scripts/prepare-release-env.sh"), stage], { cwd: work, encoding: "utf8", timeout: 10000,
     env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, CALLS: log, FAULT: fault,
       GITHUB_ACTIONS: fault === "local" ? "false" : "true", RUNNER_ENVIRONMENT: fault === "self-hosted" ? "self-hosted" : "github-hosted",
@@ -42,15 +45,47 @@ for (const stage of ["test", "build"]) test(`hosted ${stage} preparation install
   assert.equal(result.calls.includes("npm <run> <setup:flatpak>"), stage === "build");
   const apt = result.calls.find(call => call.includes("<apt-get> <install>"));
   assert(apt.includes("<xvfb>") && apt.includes("<xauth>"));
+  assert(apt.includes("<python3>") && apt.includes("<libcups2t64>"));
+  for (const tool of ["gh", "appstream-compose", "binutils"]) assert.equal(apt.includes(`<${tool}>`), stage === "build");
+  const bus = result.calls.indexOf("sudo <-n> <dbus-daemon> <--system> <--fork>");
+  assert(bus > result.calls.indexOf(apt) && bus < result.calls.indexOf("npm <ci> <--ignore-scripts>"));
+  assert(result.calls.includes("sudo <-n> <mkdir> <-p> </run/dbus>"));
+  assert(result.calls.includes("sudo <-n> <dbus-uuidgen> <--ensure>"));
   assert.equal(apt.includes("<flatpak>"), stage === "build");
   assert.equal(apt.includes("<librsvg2-common>"), stage === "build", "Build setup must explicitly install the SVG decoder even with --no-install-recommends");
   assert(!result.calls.some(call => /<test(?::|>)|<build(?::|>)|runner-control|registration-token/.test(call) && !call.startsWith("node <scripts/release-preflight.cjs>")));
 });
 
-for (const fault of ["local", "self-hosted", "tag", "commit"]) test(`hosted setup rejects ${fault} context before privileged setup or dependency installation`, t => {
+for (const fault of ["local", "self-hosted", "tag", "commit", "os", "root"]) test(`hosted setup rejects ${fault} context before privileged setup or dependency installation`, t => {
   const result = prepare(t, "test", fault);
   assert.notEqual(result.status, 0);
   assert(!result.calls.some(call => /^(sudo|npm|npx) /.test(call)));
+});
+
+test("remote test/build jobs bootstrap privileged Debian 13 then keep all project commands non-root", () => {
+  const { jobs } = yaml.load(fs.readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8"));
+  for (const name of ["test", "build"]) {
+    const job = jobs[name];
+    assert.equal(job["runs-on"], "ubuntu-24.04");
+    assert.deepEqual(job.container, { image: "debian:13", options: "--privileged" });
+    assert.equal(job.permissions.contents, "read");
+    assert.equal(job.defaults.run.shell, "runuser -u ci -- bash --noprofile --norc -e -o pipefail {0}");
+    const bootstrap = job.steps[0], handoff = job.steps.findIndex(step => /Hand checkout/.test(step.name));
+    assert.equal(bootstrap.shell, "bash");
+    assert.match(bootstrap.run, /apt-get install .*ca-certificates git tar gzip xz-utils zstd sudo util-linux passwd/);
+    assert.match(bootstrap.run, /stat -c %u "\$RUNNER_TEMP"/);
+    assert.match(bootstrap.run, /useradd .*--home-dir "\$HOME" --no-create-home/);
+    assert.match(job.steps[handoff].run, /chown -R ci:ci "\$GITHUB_WORKSPACE" "\$HOME" "\$RUNNER_TEMP" "\$GITHUB_WORKSPACE\/\.\.\/internal"/);
+    assert.equal(handoff, 3, "Checkout and setup-node must finish before ownership handoff");
+    assert(job.steps[1].uses.startsWith("actions/checkout@"));
+    assert(job.steps[2].uses.startsWith("actions/setup-node@"));
+    for (const step of job.steps.slice(handoff + 1).filter(step => step.run)) {
+      assert.equal(step.shell, undefined, "Preparation, checks, builds and metadata must retain the non-root default");
+      assert.doesNotMatch(step.run, /chown -R|--no-sandbox/);
+    }
+  }
+  assert.equal(jobs.publish.container, undefined);
+  assert.equal(jobs.publish.defaults, undefined);
 });
 
 test("ordinary main pushes cannot provision either hosted test or build scope", t => {

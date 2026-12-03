@@ -44,9 +44,8 @@ if (process.type === "renderer") {
   function checkEnvironment({ directory = root, dependencies = path.join(directory, "node_modules"), stage = "build",
     nodeVersion = process.versions.node, operatingSystem = fs.readFileSync("/etc/os-release", "utf8"), run = execute } = {}) {
     assert(["test", "build"].includes(stage), "Preflight stage must be test or build");
-    const debian = /^ID="?debian"?$/m.test(operatingSystem);
-    const hostedUbuntu = /^ID="?ubuntu"?$/m.test(operatingSystem) && /^VERSION_ID="?24\.04"?$/m.test(operatingSystem);
-    assert(debian || hostedUbuntu, "Release preflight requires local Debian or hosted Ubuntu 24.04");
+    assert(/^ID="?debian"?$/m.test(operatingSystem) && /^VERSION_ID="?13"?$/m.test(operatingSystem),
+      "Release preflight requires Debian 13 (local build container or GitHub job container)");
     const passed = new Set(), failures = [], findings = [];
     function probe(name, requires, action) {
       const missing = requires.filter(prerequisite => !passed.has(prerequisite));

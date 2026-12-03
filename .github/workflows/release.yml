@@ -15,9 +15,29 @@ jobs:
   test:
     if: github.repository == 'specArchitect/specShell' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    container: &debian
+      image: debian:13
+      options: --privileged
+    defaults: &nonroot
+      run:
+        shell: runuser -u ci -- bash --noprofile --norc -e -o pipefail {0}
     permissions:
       contents: read
     steps:
+      - &bootstrap
+        name: Bootstrap Debian job container
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git tar gzip xz-utils zstd sudo util-linux passwd
+          ci_uid=$(stat -c %u "$RUNNER_TEMP")
+          ci_gid=$(stat -c %g "$RUNNER_TEMP")
+          if [[ $ci_uid == 0 ]]; then ci_uid=1001; fi
+          if [[ $ci_gid == 0 ]]; then ci_gid=1001; fi
+          groupadd --gid "$ci_gid" ci
+          useradd --uid "$ci_uid" --gid "$ci_gid" --home-dir "$HOME" --no-create-home --shell /bin/bash ci
+          echo 'ci ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ci
+          chmod 440 /etc/sudoers.d/ci
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,6 +47,12 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+      - &ownership
+        name: Hand checkout and caches to non-root build user
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/../internal"
+          chown -R ci:ci "$GITHUB_WORKSPACE" "$HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE/../internal"
       - name: Prepare hosted test environment
         id: prepare
         run: bash scripts/prepare-release-env.sh test
@@ -41,9 +67,12 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-24.04
+    container: *debian
+    defaults: *nonroot
     permissions:
       contents: read
     steps:
+      - *bootstrap
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +82,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+      - *ownership
       - name: Prepare hosted build environment
         run: bash scripts/prepare-release-env.sh build
       - name: Build AppImage and Debian packages
@@ -62,7 +92,6 @@ jobs:
       - name: Record checked package hashes and release notes
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | node -e '
             const fs = require("node:fs");
