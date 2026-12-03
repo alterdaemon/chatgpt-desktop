@@ -78,18 +78,21 @@ jobs:
           expected = packages | {name + '.sha256' for name in packages}
           assert len(packages) == 3 and {a['name'] for a in manifest['assets']} == expected and len(manifest['assets']) == 6
           assert all(type(a['size']) is int and a['size'] > 0 and re.fullmatch(r'sha256:[a-f0-9]{64}', a['digest']) for a in manifest['assets'])
-          published = api(f'releases/tags/{tag}')
+          matching = [release for release in releases if release['tag_name'] == tag]
+          assert len(matching) == 1, 'Expected exactly one uploaded release'
+          published = matching[0]
           assert published['body'].strip() == notes.strip() and not published['prerelease']
           uploaded = {a['name']: (a['size'], a['digest']) for a in published['assets']}
           assert len(published['assets']) == 6
           assert uploaded == {a['name']: (a['size'], a['digest']) for a in manifest['assets']}, 'Uploaded packages differ'
           for name in packages:
               digest = next(a['digest'][7:] for a in manifest['assets'] if a['name'] == name)
-              contents = gh('release', 'download', tag, '--repo', repo, '--pattern', name + '.sha256', '--output', '-')
+              asset = next(a for a in published['assets'] if a['name'] == name + '.sha256')
+              contents = gh('api', f'repos/{repo}/releases/assets/{asset["id"]}', '-H', 'Accept: application/octet-stream')
               assert contents == f'{digest}  {name}\n', 'Incorrect download checksum'
           if published['draft']:
-              gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--latest')
-          published = api(f'releases/tags/{tag}')
+              gh('api', f'repos/{repo}/releases/{published["id"]}', '--method', 'PATCH', '-F', 'draft=false', '-f', 'make_latest=true')
+          published = api(f'releases/{published["id"]}')
           assert not published['draft'] and not published['prerelease']
           assert api('releases/latest')['id'] == published['id'], 'Release is not latest'
           print(published['html_url'])

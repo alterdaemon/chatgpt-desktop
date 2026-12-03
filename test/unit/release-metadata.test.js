@@ -69,7 +69,8 @@ function publish({ editManifest, editState, editFiles, existing = false, customA
     const manifest = metadata(data);
     for (const asset of data.assets) fs.writeFileSync(path.join(work, downloadDirectory, asset.name + ".sha256"), `${asset.digest.slice(7)}  ${asset.name}\n`);
     const current = { id: 2, tag_name: manifest.tag, published_at: "2024-06-07T10:00:00Z", draft: !existing,
-      prerelease: false, body: manifest.notes, assets: structuredClone(manifest.assets), html_url: "https://github.com/example/project/releases/tag/v8.4.2" };
+      prerelease: false, body: manifest.notes, assets: manifest.assets.map((asset, index) => ({ ...asset, id: 100 + index })),
+      html_url: "https://github.com/example/project/releases/tag/v8.4.2" };
     const state = { releases: [preceding, current], current, latest: existing ? current : preceding,
       expected: current, commit, sources: { "package.json": JSON.stringify(data.pkg), "CHANGELOG.md": changelog }, calls: [] };
     editState?.(state);
@@ -86,23 +87,27 @@ const input = args.includes('--notes-file') ? fs.readFileSync(0, 'utf8') : null;
 state.calls.push({args,input});
 let result;
 if (args[0] === 'api') {
-  const request = args.at(-1).replace('repos/example/project/', '');
+  const request = args.find(arg => arg.startsWith('repos/')).replace('repos/example/project/', '');
   if (request.startsWith('contents/')) {
     const name = request.slice(9).split('?')[0];
     result = {content:Buffer.from(state.sources[name]).toString('base64')};
   } else if (request.startsWith('commits/')) result = {sha:state.commit};
   else if (request === 'releases') result = [state.releases];
-  else if (request.startsWith('releases/tags/')) result = state.current;
+  else if (request.startsWith('releases/tags/')) throw Error('Tag-based lookup does not expose drafts');
+  else if (request.startsWith('releases/assets/')) {
+    const asset = state.current.assets.find(asset => asset.id === Number(request.split('/').at(-1)));
+    if (!asset.name.endsWith('.sha256') || !args.includes('Accept: application/octet-stream')) throw Error('Publisher must download only checksum sidecars by asset ID');
+    result = fs.readFileSync(process.env.PUBLISH_UPLOADS + '/' + asset.name, 'utf8');
+  } else if (request === 'releases/2') {
+    if (args.includes('PATCH')) {
+      if (!args.includes('draft=false') || !args.includes('make_latest=true')) throw Error('Unsafe publication');
+      state.current.draft = false;
+      state.latest = state.current;
+    }
+    result = state.current;
+  }
   else if (request === 'releases/latest') result = state.latest;
   else throw Error('Unexpected API request: ' + request);
-} else if (args[0] === 'release' && args[1] === 'download') {
-  const name = args[args.indexOf('--pattern')+1];
-  if (!name.endsWith('.sha256')) throw Error('Publisher must not download packages');
-  result = fs.readFileSync(process.env.PUBLISH_UPLOADS + '/' + name, 'utf8');
-} else if (args[0] === 'release' && args[1] === 'edit' && args.includes('--draft=false') && args.includes('--latest')) {
-  state.current.draft = false;
-  state.latest = state.current;
-  result = state.current.html_url;
 } else throw Error('Unexpected command: ' + args.join(' '));
 fs.writeFileSync(file,JSON.stringify(state));
 process.stdout.write(typeof result === 'string' ? result : JSON.stringify(result));
@@ -116,18 +121,19 @@ process.stdout.write(typeof result === 'string' ? result : JSON.stringify(result
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
 
-test("publication verifies a draft before making it latest; an already verified release is not recreated", () => {
+test("publication finds drafts through the release list and uses IDs for checksum downloads and publication", () => {
   for (const existing of [false, true]) {
     const result = publish({ existing });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.state.current.draft, false);
     assert.equal(result.state.current.body, metadata(inputs()).notes);
     assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "create").length, 0);
-    assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "edit").length, existing ? 0 : 1);
+    assert.equal(result.state.calls.filter(call => call.args.includes("PATCH")).length, existing ? 0 : 1);
+    assert(!result.state.calls.some(call => call.args.some(arg => arg.includes("releases/tags/"))));
     if (!existing) {
       const calls = result.state.calls;
-      const checked = calls.findIndex(call => call.args.at(-1) === "repos/example/project/releases/tags/v8.4.2");
-      const published = calls.findIndex(call => call.args[1] === "edit");
+      const checked = calls.findIndex(call => call.args.at(-1) === "repos/example/project/releases");
+      const published = calls.findIndex(call => call.args.includes("PATCH"));
       assert(checked > 0 && published > checked);
     }
   }
@@ -163,7 +169,7 @@ test("source, manifest and transfer faults stop publication without retries or r
   ]) {
     const result = publish(options);
     assert.notEqual(result.status, 0);
-    assert.equal(result.state.calls.filter(call => call.args[1] === "edit").length, 0);
+    assert.equal(result.state.calls.filter(call => call.args.includes("PATCH")).length, 0);
     assert(result.state.calls.filter(call => call.args[1] === "create").length <= 1);
   }
 });
