@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: &debian
       image: debian:13
-      options: --privileged
+      options: --privileged --init
     defaults: &nonroot
       run:
         shell: runuser -u ci -- bash --noprofile --norc -e -o pipefail {0}

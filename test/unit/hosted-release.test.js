@@ -69,7 +69,8 @@ test("remote test/build jobs bootstrap privileged Debian 13 then keep all projec
   for (const name of ["test", "build"]) {
     const job = jobs[name];
     assert.equal(job["runs-on"], "ubuntu-24.04");
-    assert.deepEqual(job.container, { image: "debian:13", options: "--privileged" });
+    assert.deepEqual(job.container, { image: "debian:13", options: "--privileged --init" },
+      "The privileged job container must reap orphaned Electron/Flatpak children instead of leaving zombie process groups");
     assert.equal(job.permissions.contents, "read");
     assert.equal(job.defaults.run.shell, "runuser -u ci -- bash --noprofile --norc -e -o pipefail {0}");
     const bootstrap = job.steps[0], handoff = job.steps.findIndex(step => /Hand checkout/.test(step.name));
