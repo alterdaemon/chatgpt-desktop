@@ -41,7 +41,7 @@ test("current application resources contain only specShell-owned names", () => {
     "diagnostics/rendering/main.js", "diagnostics/rendering/preload.js", "diagnostics/rendering/build.js",
     "resources/examples/README.md", "resources/examples/styles/custom.css",
     "packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml",
-    "scripts/release.sh", "scripts/release-metadata.cjs", ".github/workflows/release.yml",
+    "scripts/release.sh", "scripts/release-metadata.cjs", "scripts/prepare-release-env.sh", ".github/workflows/release.yml",
   ]) {
     assert.doesNotMatch(read(name), /chatgpt-desktop|chatgptDesktop|CHATGPT_DESKTOP|__chatgptRenderDiagnostics|ChatGPT Desktop|CHATGPT_TRUSTED_RUNNER|chatgpt-trusted-linux|chatgpt-release-/, name);
   }
@@ -74,32 +74,43 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
-test("publication is explicitly dispatched without automatic tag or branch work", () => {
+test("one release workflow starts only for release-tag pushes", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/test.yml")), false);
   const workflow = read(".github/workflows/release.yml");
   const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
-  assert.match(triggers, /^  workflow_dispatch:/m);
-  assert.doesNotMatch(triggers, /^  (?:push|pull_request|workflow_run):/m);
-  assert.match(workflow, /^concurrency:\n  group: publish-\$\{\{ inputs\.tag \}\}\n  cancel-in-progress: false$/m);
+  assert.equal(triggers.trim(), 'push:\n    tags:\n      - "v*"');
+  assert.doesNotMatch(triggers, /workflow_dispatch|pull_request|workflow_run|branches/);
+  assert.match(workflow, /^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m);
 });
 
-test("publication uploads verified files without repeating local tests, builds or setup", () => {
+test("one test-to-build-to-publish workflow performs release acceptance once", () => {
   const workflow = read(".github/workflows/release.yml");
   const command = read("scripts/release.sh");
-  assert.deepEqual([...workflow.slice(workflow.indexOf("jobs:")).matchAll(/^  (\w+):$/gm)].map(match => match[1]), ["publish"]);
+  assert.deepEqual([...workflow.slice(workflow.indexOf("jobs:")).matchAll(/^  (\w+):$/gm)].map(match => match[1]), ["test", "build", "publish"]);
   assert.equal(require("../../package.json").scripts.test, "npm run test:unit && npm run test:integration && npm run test:live");
-  assert.doesNotMatch(workflow, /\b(?:npm|npx|apt-get|xvfb|playwright|flatpak-builder)\b|\buses:/);
-  assert.doesNotMatch(command, /npm test|npm run|install-electron|registration-token|SPECSHELL_TRUSTED_RUNNER/);
-  assert.match(command, /exec node scripts\/release-metadata\.cjs/);
-  assert.match(command, /'--verify-tag', '--draft'/);
+  for (const entry of ["npm test", "npm run build:linux", "npm run build:flatpak:release", "npm run test:packages"]) {
+    assert.equal(workflow.split(`run: ${entry}\n`).length - 1, 1);
+  }
+  assert.match(workflow, /^  build:\n    needs: test$/m);
+  assert.match(workflow, /^  publish:\n    needs: build$/m);
+  assert.doesNotMatch(workflow, /npm ci|install-electron|setup-node|apt-get|npm run validate:flatpak:release/);
+  assert.doesNotMatch(command, /npm test|npm run|install-electron|workflow.*run|registration-token/);
+  assert.match(command, /'--event', 'push'/);
+  for (const match of workflow.matchAll(/uses: ([^\s]+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);
 });
 
 test("the write-enabled publisher receives only source identity and data, never account credentials or repository code", () => {
   const workflow = read(".github/workflows/release.yml");
-  assert.match(workflow, /contents: write/);
-  assert.match(workflow, /if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
-  assert.match(workflow, /RELEASE_COMMIT: \$\{\{ inputs\.commit \}\}/);
-  assert.match(workflow, /RELEASE_MANIFEST: \$\{\{ inputs\.manifest \}\}/);
-  assert.doesNotMatch(workflow, /CHATGPT_TEST_|secrets\.|actions\/checkout|download-artifact/);
+  const publisher = workflow.slice(workflow.indexOf("  publish:"));
+  assert.equal((workflow.match(/contents: write/g) || []).length, 1);
+  assert.doesNotMatch(publisher, /CHATGPT_TEST_|secrets\.|actions\/checkout|run: npm|run: node/);
+  assert.match(publisher, /actions\/download-artifact/);
+  assert.match(publisher, /Existing|existing/);
   assert.match(read("scripts/release.sh"), /Secret Service keyring/);
+});
+
+test("tests and build badges report the real tag workflow rather than publication-only runs", () => {
+  const readme = read("README.md");
+  for (const label of ["tests", "build"]) assert.match(readme, new RegExp(`release\\.yml\\?[^)\\s]*label=${label}[^)\\s]*`));
+  assert.doesNotMatch(readme, /label=publication|\[!\[Publication\]/);
 });

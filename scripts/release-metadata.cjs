@@ -68,8 +68,7 @@ async function main() {
     const output = path.join(directory, `${asset.name}.sha256`);
     const existing = fs.lstatSync(output, { throwIfNoEntry: false });
     assert(!existing || existing.isFile(), "Checksum output must be a regular file");
-    if (process.argv[2] === "--checksums") fs.writeFileSync(output, checksumContents(asset));
-    else assert.equal(fs.readFileSync(output, "utf8"), checksumContents(asset), "Generate matching checksums before publication");
+    fs.writeFileSync(output, checksumContents(asset));
   }
   if (process.argv[2] === "--checksums") {
     for (const asset of assets) console.log(`${asset.name}.sha256`);

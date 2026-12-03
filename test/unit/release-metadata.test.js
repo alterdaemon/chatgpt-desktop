@@ -46,9 +46,9 @@ const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"
 const publisher = workflow.match(/          python3 - <<'PY'\n([\s\S]*?)^          PY$/m)?.[1]
   .split("\n").map(line => line.replace(/^          /, "")).join("\n");
 assert(publisher, "Publication code was not found in the release workflow");
-const downloadDirectory = "uploads";
+const downloadDirectory = "release";
 
-function publish({ editManifest, editState, editFiles, existing = false, customArtifactName = false } = {}) {
+function publish({ editManifest, editState, editFiles, existing = false, create = false, customArtifactName = false } = {}) {
   const internal = path.resolve(root, "../internal");
   fs.mkdirSync(internal, { recursive: true });
   const work = fs.mkdtempSync(path.join(internal, "publish-test-"));
@@ -68,11 +68,14 @@ function publish({ editManifest, editState, editFiles, existing = false, customA
     });
     const manifest = metadata(data);
     for (const asset of data.assets) fs.writeFileSync(path.join(work, downloadDirectory, asset.name + ".sha256"), `${asset.digest.slice(7)}  ${asset.name}\n`);
+    fs.mkdirSync(path.join(work, "uploads"));
+    for (const asset of data.assets) fs.copyFileSync(path.join(work, downloadDirectory, asset.name + ".sha256"), path.join(work, "uploads", asset.name + ".sha256"));
     const current = { id: 2, tag_name: manifest.tag, published_at: "2024-06-07T10:00:00Z", draft: !existing,
       prerelease: false, body: manifest.notes, assets: manifest.assets.map((asset, index) => ({ ...asset, id: 100 + index })),
       html_url: "https://github.com/example/project/releases/tag/v8.4.2" };
     const state = { releases: [preceding, current], current, latest: existing ? current : preceding,
       expected: current, commit, sources: { "package.json": JSON.stringify(data.pkg), "CHANGELOG.md": changelog }, calls: [] };
+    if (create) { state.releases = [preceding]; state.current = null; }
     editState?.(state);
     editManifest?.(manifest);
     editFiles?.(path.join(work, downloadDirectory), manifest, state);
@@ -108,14 +111,19 @@ if (args[0] === 'api') {
   }
   else if (request === 'releases/latest') result = state.latest;
   else throw Error('Unexpected API request: ' + request);
+} else if (args[0] === 'release' && args[1] === 'create') {
+  if (state.current || !args.includes('--draft') || !args.includes('--verify-tag')) throw Error('Unsafe creation');
+  state.current = {...state.expected,body:input,draft:true};
+  state.releases.push(state.current);
+  result = state.current.html_url;
 } else throw Error('Unexpected command: ' + args.join(' '));
 fs.writeFileSync(file,JSON.stringify(state));
 process.stdout.write(typeof result === 'string' ? result : JSON.stringify(result));
 `, { mode: 0o755 });
     const result = spawnSync("python3", ["-c", publisher], { cwd: work, encoding: "utf8",
       env: { ...process.env, PATH: path.join(work, "bin") + path.delimiter + process.env.PATH,
-        GITHUB_REPOSITORY: "example/project", RELEASE_TAG: "v8.4.2", RELEASE_COMMIT: commit,
-        RELEASE_MANIFEST: JSON.stringify(manifest), PUBLISH_UPLOADS: path.join(work, downloadDirectory),
+        GITHUB_REPOSITORY: "example/project", GITHUB_REF_NAME: "v8.4.2", GITHUB_SHA: commit,
+        PUBLISH_UPLOADS: path.join(work, "uploads"),
         PUBLISH_STATE: path.join(work, "state.json") } });
     return { ...result, state: JSON.parse(fs.readFileSync(path.join(work, "state.json"), "utf8")) };
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
@@ -145,6 +153,30 @@ test("publication follows format-specific filenames from the tagged package conf
   assert(result.state.current.assets.some(asset => asset.name === "specshell-8.4.2.deb.sha256"));
 });
 
+test("new releases upload the checked artifact files once and publish through release IDs", () => {
+  const result = publish({ create: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.state.calls.filter(call => call.args[0] === "release" && call.args[1] === "create").length, 1);
+  assert.equal(result.state.calls.filter(call => call.args.includes("PATCH")).length, 1);
+});
+
+test("an already published release keeps its original bytes when a verification build differs", () => {
+  const result = publish({ existing: true, editFiles: (directory, manifest) => {
+    const asset = manifest.assets[0];
+    const bytes = Buffer.from("A separate, non-reproducible verification build");
+    fs.writeFileSync(path.join(directory, asset.name), bytes);
+    asset.size = bytes.length;
+    asset.digest = "sha256:" + crypto.createHash("sha256").update(bytes).digest("hex");
+    const checksum = manifest.assets.find(value => value.name === asset.name + ".sha256");
+    const sidecar = Buffer.from(`${asset.digest.slice(7)}  ${asset.name}\n`);
+    fs.writeFileSync(path.join(directory, checksum.name), sidecar);
+    checksum.size = sidecar.length;
+    checksum.digest = "sha256:" + crypto.createHash("sha256").update(sidecar).digest("hex");
+  } });
+  assert.equal(result.status, 0, result.stderr);
+  assert(!result.state.calls.some(call => call.args.includes("PATCH") || call.args[1] === "create"));
+});
+
 test("source, manifest and transfer faults stop publication without retries or replacements", () => {
   for (const options of [
     { editManifest: value => { value.notes = "Missing version/date heading"; } },
@@ -153,6 +185,7 @@ test("source, manifest and transfer faults stop publication without retries or r
     { editManifest: value => { value.assets[0].name = "../untrusted.py"; } },
     { editManifest: value => { value.assets[0].digest = "sha256:" + "0".repeat(64); } },
     { editManifest: value => { value.assets = value.assets.slice(0, 3); } },
+    { editFiles: (directory, manifest) => fs.writeFileSync(path.join(directory, manifest.assets[0].name), "tampered transfer") },
     { editFiles: (directory, manifest, state) => {
       const checksum = manifest.assets.find(asset => asset.name.endsWith(".sha256"));
       const bytes = Buffer.from(`${"0".repeat(64)}  ${checksum.name.slice(0, -7)}\n`);
