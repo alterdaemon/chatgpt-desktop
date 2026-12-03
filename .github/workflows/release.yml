@@ -93,10 +93,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | node -e '
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | @json" | node -e '
             const fs = require("node:fs");
             const { previousRelease } = require("./scripts/release-metadata.cjs");
-            const releases = JSON.parse(fs.readFileSync(0, "utf8")).flat();
+            const releases = fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
             process.stdout.write(JSON.stringify({ repository: process.env.GITHUB_REPOSITORY,
               commit: process.env.GITHUB_SHA, previousTag: previousRelease(releases, process.env.GITHUB_REF_NAME),
               changelog: fs.readFileSync("CHANGELOG.md", "utf8") }));

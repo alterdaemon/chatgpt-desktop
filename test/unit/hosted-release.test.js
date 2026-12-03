@@ -140,17 +140,21 @@ test("hosted metadata derives its preceding stable tag from API records, not mai
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8");
   const code = workflow.match(/gh api[^\n]*\| node -e '\n([\s\S]*?)^          ' \| node scripts\/release-metadata\.cjs/m)?.[1];
   assert(code, "Hosted metadata context code must be present");
+  const command = workflow.slice(workflow.indexOf("      - name: Record checked package hashes"), workflow.indexOf("      - name: Upload built release outputs"));
+  assert.match(command, /gh api --paginate "repos\/\$GITHUB_REPOSITORY\/releases" --jq "\.\[\] \| @json"/);
+  assert.doesNotMatch(command, /--slurp/, "Debian's packaged gh must not need the newer --slurp option");
   const tag = "v" + require("../../package.json").version;
-  const releases = [[
-    { tag_name: "v1.0.0", published_at: "2024-01-01", draft: false, prerelease: false },
+  const releases = [
+    { tag_name: "v1.0.0", published_at: "2024-01-01", draft: false, prerelease: false, body: "notes\nwith a newline" },
     { tag_name: tag, published_at: "2026-01-01", draft: false, prerelease: false },
     { tag_name: "v99.0.0", published_at: "2026-01-02", draft: false, prerelease: true },
-  ]];
-  const result = spawnSync(process.execPath, ["-e", code], { cwd: root, encoding: "utf8", input: JSON.stringify(releases),
+    { tag_name: "v1.1.0", published_at: "2025-01-01", draft: false, prerelease: false },
+  ];
+  const result = spawnSync(process.execPath, ["-e", code], { cwd: root, encoding: "utf8", input: releases.map(release => JSON.stringify(release)).join("\r\n") + "\r\n",
     env: { ...process.env, GITHUB_REPOSITORY: "example/project", GITHUB_SHA: sha, GITHUB_REF_NAME: tag, SPECSHELL_PREVIOUS_TAG: "v50.0.0" } });
   assert.equal(result.status, 0, result.stderr);
   const context = JSON.parse(result.stdout);
-  assert.equal(context.previousTag, "v1.0.0"); assert.equal(context.commit, sha);
+  assert.equal(context.previousTag, "v1.1.0"); assert.equal(context.commit, sha);
   assert.equal(context.repository, "example/project");
   assert.equal(context.changelog, fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8"));
 });
