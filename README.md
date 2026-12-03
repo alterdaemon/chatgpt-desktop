@@ -1,3 +1,5 @@
+<div align="center">
+
 <img src="build/icons/96x96.png" width="96" height="96" alt="specShell logo">
 
 # specShell
@@ -6,7 +8,9 @@
 
 **The lightweight Linux desktop app for ChatGPT.**
 
-*Developed by specArchitect*
+*developed by specArchitect*
+
+</div>
 
 ## More than a wrapper
 
