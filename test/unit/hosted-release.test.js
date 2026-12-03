@@ -23,6 +23,7 @@ case "$name" in
   node) if [[ "+$1" == +-p ]]; then printf '%s\\n' 8.4.2; fi;;
   git) printf '%s\\n' "\${FAKE_SHA}";;
   npm) if [[ \${FAULT} == install && $1 == ci ]]; then exit 23; fi;;
+  sudo) if [[ \${FAULT} == bus && $2 == dbus-daemon ]]; then exit 41; fi;;
 esac
 `;
   for (const name of ["sudo", "npm", "npx", "node", "git", "cat", "id"]) fs.writeFileSync(path.join(bin, name), mock, { mode: 0o755 });
@@ -46,6 +47,7 @@ for (const stage of ["test", "build"]) test(`hosted ${stage} preparation install
   const apt = result.calls.find(call => call.includes("<apt-get> <install>"));
   assert(apt.includes("<xvfb>") && apt.includes("<xauth>"));
   assert(apt.includes("<python3>") && apt.includes("<libcups2t64>"));
+  assert(apt.includes("<dbus>"), "dbus-x11 alone omits the system bus configuration with --no-install-recommends");
   for (const tool of ["gh", "appstream-compose", "binutils"]) assert.equal(apt.includes(`<${tool}>`), stage === "build");
   const bus = result.calls.indexOf("sudo <-n> <dbus-daemon> <--system> <--fork>");
   assert(bus > result.calls.indexOf(apt) && bus < result.calls.indexOf("npm <ci> <--ignore-scripts>"));
@@ -101,6 +103,13 @@ test("dependency installation failure stops once without downloading Electron or
   assert.equal(result.status, 23);
   assert.equal(result.calls.filter(call => call.startsWith("npm <ci>")).length, 1);
   assert(!result.calls.some(call => call.startsWith("npx ") || call.includes("release-preflight.cjs")));
+});
+
+test("system bus startup failure stops before dependency downloads without retrying", t => {
+  const result = prepare(t, "test", "bus");
+  assert.equal(result.status, 41);
+  assert.equal(result.calls.filter(call => call === "sudo <-n> <dbus-daemon> <--system> <--fork>").length, 1);
+  assert(!result.calls.some(call => /^(npm|npx) /.test(call)));
 });
 
 test("the actual fixture condition collects an independent result after unit failure, never after failed setup or cancellation", () => {

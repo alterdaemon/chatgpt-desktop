@@ -14,7 +14,7 @@ operating_system=$(cat /etc/os-release)
   echo 'Release setup requires a non-root user in the Debian 13 job container.' >&2
   exit 1
 }
-packages=(python3 xvfb xauth xdotool dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libcups2t64 libxss1 libxtst6 libatk-bridge2.0-0t64)
+packages=(python3 xvfb xauth xdotool dbus dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libcups2t64 libxss1 libxtst6 libatk-bridge2.0-0t64)
 if [[ $stage == build ]]; then packages+=(gh binutils file flatpak flatpak-builder desktop-file-utils appstream appstream-compose librsvg2-common); fi
 sudo -n apt-get update
 sudo -n apt-get install -y --no-install-recommends "${packages[@]}"
