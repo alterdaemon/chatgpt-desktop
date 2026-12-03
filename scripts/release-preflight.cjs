@@ -11,10 +11,34 @@ if (process.type === "renderer") {
   const { manifestValue, stopChild } = require("../test/helpers/package-smoke.cjs");
   const root = path.resolve(__dirname, "..");
 
-  function execute(command, args) {
-    const result = spawnSync(command, args, { encoding: "utf8", timeout: 30000 });
-    assert(!result.error && result.status === 0, `${command} ${args.join(" ")} failed: ${result.error?.message || result.stderr?.trim() || result.status}`);
+  function execute(command, args, options = {}) {
+    const result = spawnSync(command, args, { encoding: "utf8", timeout: 30000, ...options });
+    const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+    const failure = [result.error?.message, output].filter(Boolean).join("\n") || result.status;
+    assert(!result.error && result.status === 0, `${command} ${args.join(" ")} failed: ${failure}`);
     return result.stdout.trim();
+  }
+
+  function checkAppStream(directory, run) {
+    const internal = path.resolve(directory, "../internal"); fs.mkdirSync(internal, { recursive: true });
+    const work = fs.mkdtempSync(path.join(internal, "appstream-preflight-")); fs.chmodSync(work, 0o700);
+    const app = "io.github.specarchitect.specshell", files = path.join(work, "files");
+    const copy = (source, target) => {
+      const destination = path.join(files, "share", target);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.copyFileSync(path.join(directory, source), destination);
+    };
+    try {
+      copy(`packaging/flatpak/release/${app}.metainfo.xml`, `metainfo/${app}.metainfo.xml`);
+      copy(`packaging/flatpak/release/${app}.desktop`, `applications/${app}.desktop`);
+      copy("build/icons/icon.svg", `icons/hicolor/scalable/apps/${app}.svg`);
+      for (const size of [16, 24, 32, 48, 64, 96, 128, 256, 512]) {
+        copy(`build/icons/${size}x${size}.png`, `icons/hicolor/${size}x${size}/apps/${app}.png`);
+      }
+      run("appstreamcli", ["compose", "--no-net", "--print-report=full", "--prefix=/", "--origin=specshell-preflight",
+        `--components=${app}`, `--result-root=${path.join(work, "result")}`, files],
+      { env: { ...process.env, TMPDIR: work } });
+    } finally { fs.rmSync(work, { recursive: true, force: true }); }
   }
 
   function checkEnvironment({ directory = root, dependencies = path.join(directory, "node_modules"), stage = "build",
@@ -56,7 +80,7 @@ if (process.type === "renderer") {
           lock.packages[`node_modules/${name}`].version, `Prepared dependency differs: ${name}`));
       }
     } else findings.push("BLOCKED Installed dependency versions: requires package.json and package-lock.json");
-    for (const tool of ["xvfb-run", "xdotool", "dbus-send", ...(stage === "build" ? ["flatpak", "flatpak-builder"] : [])]) {
+    for (const tool of ["xvfb-run", "xdotool", "dbus-send", ...(stage === "build" ? ["flatpak", "flatpak-builder", "appstreamcli"] : [])]) {
       probe(tool, [], () => run("bash", ["-c", `command -v ${tool}`]));
     }
     probe("System D-Bus", ["dbus-send"], () => run("dbus-send", ["--system", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.GetId"]));
@@ -66,6 +90,8 @@ if (process.type === "renderer") {
     });
     const versions = { node: nodeVersion, npm: probe("npm", [], () => run("npm", ["--version"])), stage };
     if (stage === "build") {
+      versions.appstream = probe("AppStream version", ["appstreamcli"], () => run("appstreamcli", ["--version"]));
+      probe("AppStream composition", ["appstreamcli"], () => checkAppStream(directory, run));
       const manifest = probe("Flatpak manifest", [], () => read("packaging/flatpak/release/io.github.specarchitect.specshell.yml").toString());
       const architecture = probe("Flatpak architecture", ["flatpak"], () => {
         const value = run("flatpak", ["--default-arch"]);
@@ -178,7 +204,7 @@ if (process.type === "renderer") {
     } catch (error) { console.error(error.message); app.exit(1); }
   }
 
-  module.exports = { checkEnvironment, checkDisplay, checkPreflight };
+  module.exports = { checkEnvironment, checkDisplay, checkPreflight, execute };
   if (require.main === module || (process.versions.electron && path.resolve(process.argv[1] || "") === __filename)) {
     if (process.versions.electron) probeRenderer();
     else (async () => {

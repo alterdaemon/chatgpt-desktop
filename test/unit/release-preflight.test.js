@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const vm = require("node:vm");
-const { checkEnvironment, checkDisplay, checkPreflight } = require("../../scripts/release-preflight.cjs");
+const { checkEnvironment, checkDisplay, checkPreflight, execute } = require("../../scripts/release-preflight.cjs");
 const root = path.resolve(__dirname, "../..");
 
 function fixture(t) {
@@ -25,6 +25,13 @@ function fixture(t) {
   for (const parent of [directory, path.dirname(dependencies)]) fs.writeFileSync(path.join(parent, "package-lock.json"), JSON.stringify(lock));
   fs.writeFileSync(path.join(directory, "packaging/flatpak/release/io.github.specarchitect.specshell.yml"),
     'runtime: org.example.Platform\nruntime-version: "99.01"\nsdk: org.example.Sdk\nbase: org.example.BaseApp\nbase-version: "99.02"\n');
+  for (const name of ["io.github.specarchitect.specshell.metainfo.xml", "io.github.specarchitect.specshell.desktop"]) {
+    fs.copyFileSync(path.join(root, "packaging/flatpak/release", name), path.join(directory, "packaging/flatpak/release", name));
+  }
+  fs.mkdirSync(path.join(directory, "build/icons"), { recursive: true });
+  for (const name of ["icon.svg", ...[16,24,32,48,64,96,128,256,512].map(size => `${size}x${size}.png`)]) {
+    fs.copyFileSync(path.join(root, "build/icons", name), path.join(directory, "build/icons", name));
+  }
   const calls = [];
   const run = (command, args) => {
     calls.push([command, args]);
@@ -44,6 +51,19 @@ test("importing the shared preflight performs no checks, launches or scratch cre
     require('./scripts/release-preflight.cjs');`], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, ""); assert.equal(result.stderr, "");
+});
+
+test("failed readiness commands preserve both stdout explanations and stderr diagnostics", () => {
+  assert.throws(() => execute(process.execPath, ["-e", 'process.stdout.write("composition explanation"); process.stderr.write("decoder diagnostic"); process.exit(23)']), error => {
+    assert.match(error.message, /composition explanation/); assert.match(error.message, /decoder diagnostic/); return true;
+  });
+});
+
+test("timed-out readiness commands retain the execution error and both captured streams", () => {
+  assert.throws(() => execute(process.execPath, ["-e", 'console.log("stdout before timeout"); console.error("stderr before timeout"); setInterval(() => {}, 1000)'], { timeout: 1000 }), error => {
+    assert.match(error.message, /ETIMEDOUT/);
+    assert.match(error.message, /stdout before timeout/); assert.match(error.message, /stderr before timeout/); return true;
+  });
 });
 
 test("preflight checks declared dependencies, real D-Bus readiness and manifest-derived runtime references without installs", t => {
@@ -141,6 +161,65 @@ test("a passing preflight checks the display once and returns the collected vers
   assert.equal(displays, 1); assert.equal(result.runtimeBranch, "99.01");
 });
 
+test("build preflight composes the actual public metadata and icons offline and removes all owned staging", t => {
+  const input = fixture(t), normal = input.run;
+  let composed = 0, work;
+  input.run = (command, args, options) => {
+    if (command === "appstreamcli" && args[0] === "compose") {
+      composed++; work = options.env.TMPDIR;
+      assert(args.includes("compose") && args.includes("--no-net") && args.includes("--print-report=full"));
+      assert(!args.some(value => value.includes("icon-policy")), "Default HiDPI requirements must not be weakened");
+      const staged = path.join(args.at(-1), "share");
+      assert.equal(fs.readFileSync(path.join(staged, "metainfo/io.github.specarchitect.specshell.metainfo.xml"), "utf8"),
+        fs.readFileSync(path.join(root, "packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml"), "utf8"));
+      assert(fs.existsSync(path.join(staged, "applications/io.github.specarchitect.specshell.desktop")));
+      assert.equal(fs.readFileSync(path.join(staged, "icons/hicolor/scalable/apps/io.github.specarchitect.specshell.svg"), "utf8"),
+        fs.readFileSync(path.join(root, "build/icons/icon.svg"), "utf8"));
+      for (const size of [16,24,32,48,64,96,128,256,512]) assert(fs.existsSync(path.join(staged, `icons/hicolor/${size}x${size}/apps/io.github.specarchitect.specshell.png`)));
+      assert.equal(fs.statSync(work).mode & 0o777, 0o700);
+    }
+    return normal(command, args);
+  };
+  assert.equal(checkEnvironment(input).appstream, "prepared-tool-version");
+  assert.equal(composed, 1); assert(!fs.existsSync(work));
+});
+
+test("composition failure does not hide independent SDK failures and always removes its staging", t => {
+  const input = fixture(t), normal = input.run;
+  let work;
+  input.run = (command, args, options) => {
+    if (command === "appstreamcli" && args[0] === "compose") { work = options.env.TMPDIR; throw Error("SVG decoder unavailable: file-read-error"); }
+    if (command === "flatpak" && args[0] === "info") throw Error("not installed");
+    return normal(command, args);
+  };
+  assert.throws(() => checkEnvironment(input), error => {
+    for (const text of ["SVG decoder unavailable", "Installed Flatpak runtime", "Installed Flatpak sdk", "Installed Flatpak base"]) assert(error.message.includes(text), text);
+    assert.equal(error.errors.length, 4); return true;
+  });
+  assert(!fs.existsSync(work));
+});
+
+test("missing AppStream command blocks composition but not independent SDK checks", t => {
+  const input = fixture(t), normal = input.run;
+  let compositions = 0;
+  input.run = (command, args) => {
+    if (command === "bash" && args.at(-1) === "command -v appstreamcli") throw Error("appstreamcli missing");
+    if (command === "appstreamcli") compositions++;
+    return normal(command, args);
+  };
+  assert.throws(() => checkEnvironment(input), /BLOCKED AppStream composition/);
+  assert.equal(compositions, 0); assert(!fs.existsSync(path.resolve(input.directory, "../internal")));
+  assert(input.calls.some(([command, args]) => command === "flatpak" && args[0] === "info"));
+});
+
+test("missing composition inputs fail visibly and remove partially staged public assets", t => {
+  const input = fixture(t);
+  fs.unlinkSync(path.join(input.directory, "build/icons/icon.svg"));
+  assert.throws(() => checkEnvironment(input), /AppStream composition:.*ENOENT/);
+  assert.deepEqual(fs.readdirSync(path.resolve(input.directory, "../internal")), []);
+  assert(!input.calls.some(([command, args]) => command === "appstreamcli" && args[0] === "compose"));
+});
+
 for (const fault of ["dbus", "runtime", "sdk", "base"]) test(`missing prerequisite fails without installation or service repair (${fault})`, t => {
   const input = fixture(t), normal = input.run;
   const missing = { runtime: "org.example.Platform", sdk: "org.example.Sdk", base: "org.example.BaseApp" }[fault];
@@ -191,7 +270,7 @@ test("hosted Ubuntu 24.04 supports test preflight without installing or requirin
   const input = fixture(t);
   const result = checkEnvironment({ ...input, stage: "test", operatingSystem: 'ID=ubuntu\nVERSION_ID="24.04"\n' });
   assert.equal(result.stage, "test");
-  assert(!input.calls.some(([command]) => command === "flatpak" || command === "flatpak-builder"));
+  assert(!input.calls.some(([command]) => ["flatpak", "flatpak-builder", "appstreamcli"].includes(command)));
 });
 
 test("unsupported hosted OS versions and unknown preflight stages are rejected", t => {

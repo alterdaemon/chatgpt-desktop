@@ -43,6 +43,7 @@ for (const stage of ["test", "build"]) test(`hosted ${stage} preparation install
   const apt = result.calls.find(call => call.includes("<apt-get> <install>"));
   assert(apt.includes("<xvfb>") && apt.includes("<xauth>"));
   assert.equal(apt.includes("<flatpak>"), stage === "build");
+  assert.equal(apt.includes("<librsvg2-common>"), stage === "build", "Build setup must explicitly install the SVG decoder even with --no-install-recommends");
   assert(!result.calls.some(call => /<test(?::|>)|<build(?::|>)|runner-control|registration-token/.test(call) && !call.startsWith("node <scripts/release-preflight.cjs>")));
 });
 

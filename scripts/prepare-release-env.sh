@@ -10,7 +10,7 @@ stage=$1
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == "refs/tags/v$(node -p 'require("./package.json").version')" ]]
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
 packages=(xvfb xauth xdotool dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1)
-if [[ $stage == build ]]; then packages+=(flatpak flatpak-builder desktop-file-utils appstream); fi
+if [[ $stage == build ]]; then packages+=(flatpak flatpak-builder desktop-file-utils appstream librsvg2-common); fi
 sudo -n apt-get update
 sudo -n apt-get install -y --no-install-recommends "${packages[@]}"
 npm ci --ignore-scripts
