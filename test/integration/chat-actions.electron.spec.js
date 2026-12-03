@@ -526,7 +526,13 @@ for (const setting of ["__temporaryUnavailable", "__temporaryDisabled"]) test(`u
 test("page shortcuts are neither registered globally nor intercepted on another origin", async () => {
   expect(await app.evaluate(({ globalShortcut }) => ["Alt+Q", "Alt+X", "Alt+P", "Alt+S", "Control+T"].map(key => globalShortcut.isRegistered(key)))).toEqual([false, false, false, false, false]);
   await page.goto(fixture.altUrl);
-  for (const key of ["Q", "X", "P", "S", "T"]) {
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.focus();
+    window.webContents.focus();
+  });
+  await page.waitForFunction(() => document.hasFocus());
+  for (const [index, key] of ["Q", "X", "P", "S", "T"].entries()) {
     const prevented = await app.evaluate(({ BrowserWindow }, key) => new Promise(resolve => {
       const wc = BrowserWindow.getAllWindows()[0].webContents;
       wc.once("before-input-event", event => resolve(event.defaultPrevented));
@@ -535,6 +541,9 @@ test("page shortcuts are neither registered globally nor intercepted on another 
       wc.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
     }), key);
     expect(prevented).toBe(false);
+    // Native input is asynchronous; acknowledge each renderer key before
+    // sending the next chord rather than only observing before-input-event.
+    await expect.poll(counts).toMatchObject({ pageKeys: index + 1 });
   }
   await expect.poll(counts).toMatchObject({ home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0, temporary: 0, pageKeys: 5 });
   await page.goto(fixture.url);
