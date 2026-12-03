@@ -7,8 +7,7 @@ set -euo pipefail
 }
 [[ $# == 1 && ( $1 == test || $1 == build ) ]] || { echo 'Usage: prepare-release-env.sh test|build' >&2; exit 1; }
 stage=$1
-# Temporary main exception is test-only; build still requires the release tag.
-[[ $GITHUB_EVENT_NAME == push && ( $GITHUB_REF == "refs/tags/v$(node -p 'require("./package.json").version')" || ( $stage == test && $GITHUB_REF == refs/heads/main ) ) ]]
+[[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == "refs/tags/v$(node -p 'require("./package.json").version')" ]]
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
 packages=(xvfb xauth xdotool dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1)
 if [[ $stage == build ]]; then packages+=(flatpak flatpak-builder desktop-file-utils appstream); fi

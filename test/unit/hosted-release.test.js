@@ -51,12 +51,12 @@ for (const fault of ["local", "self-hosted", "tag", "commit"]) test(`hosted setu
   assert(!result.calls.some(call => /^(sudo|npm|npx) /.test(call)));
 });
 
-test("the one-off main preparation accepts test scope but rejects build before provisioning", t => {
-  const smoke = prepare(t, "test", "main");
-  assert.equal(smoke.status, 0, smoke.stderr);
-  const build = prepare(t, "build", "main");
-  assert.notEqual(build.status, 0);
-  assert(!build.calls.some(call => /^(sudo|npm|npx) /.test(call)));
+test("ordinary main pushes cannot provision either hosted test or build scope", t => {
+  for (const stage of ["test", "build"]) {
+    const result = prepare(t, stage, "main");
+    assert.notEqual(result.status, 0);
+    assert(!result.calls.some(call => /^(sudo|npm|npx) /.test(call)));
+  }
 });
 
 test("dependency installation failure stops once without downloading Electron or retrying", t => {

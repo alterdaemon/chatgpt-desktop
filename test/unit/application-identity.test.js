@@ -74,15 +74,12 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
-test("the temporary main smoke cannot start release builds or publication", () => {
+test("one release workflow starts only for release-tag pushes", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/test.yml")), false);
   const workflow = read(".github/workflows/release.yml");
   const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
-  assert.equal(triggers.trim(), 'push:\n    # One operator-authorized hosted smoke; removed after this run.\n    branches:\n      - main\n    tags:\n      - "v*"');
-  assert.doesNotMatch(triggers, /workflow_dispatch|pull_request|workflow_run/);
-  assert.match(workflow, /^    if: github\.repository == 'specArchitect\/specShell' && \(startsWith\(github\.ref, 'refs\/tags\/v'\) \|\| github\.ref == 'refs\/heads\/main'\)$/m);
-  assert.match(workflow, /^  build:\n    needs: test\n    if: startsWith\(github\.ref, 'refs\/tags\/v'\)$/m);
-  assert.match(workflow, /^  publish:\n    needs: build\n    if: startsWith\(github\.ref, 'refs\/tags\/v'\)$/m);
+  assert.equal(triggers.trim(), 'push:\n    tags:\n      - "v*"');
+  assert.doesNotMatch(triggers, /workflow_dispatch|pull_request|workflow_run|branches/);
   assert.match(workflow, /^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m);
 });
 

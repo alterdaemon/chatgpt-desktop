@@ -2,9 +2,6 @@ name: Release
 
 on:
   push:
-    # One operator-authorized hosted smoke; removed after this run.
-    branches:
-      - main
     tags:
       - "v*"
 
@@ -16,7 +13,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.repository == 'specArchitect/specShell' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    if: github.repository == 'specArchitect/specShell' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -39,7 +36,6 @@ jobs:
 
   build:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -87,7 +83,6 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -422,7 +422,7 @@ Notes contain the complete tagged changelog entry with its version/date, a link 
 
 Ordinary release tags are immutable. Conflicting release data fails rather than being replaced, and failures are not automatically retried. For an existing stable release, the publisher verifies preserved assets and unchanged application/build sources read-only, without replacing assets or republishing; verification-build bytes can differ despite unchanged sources.
 
-Configuration changes do not authorize a release, tag/history changes or CI execution. The existing `v2.1.2` tag, release and uploaded assets remain unchanged. Actual hosted runtime verification requires a future explicit release order. No release workflow runs on `main`, another branch, a pull request or manual dispatch. The paused Flathub track remains separate.
+Configuration changes do not authorize a release, tag/history changes or CI execution without a separate explicit operator order. The existing `v2.1.2` tag, release and uploaded assets remain unchanged. A test-only run does not verify hosted builds or publication, which require an explicit release order. No release workflow runs on `main`, another branch, a pull request or manual dispatch. The paused Flathub track remains separate.
 
 ## Issues
 
