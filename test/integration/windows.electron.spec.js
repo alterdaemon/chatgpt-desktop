@@ -319,6 +319,16 @@ test("Home, Codex and temporary chat shortcuts only change the receiving window"
     await route(extra.page, "/settings/account");
     await focus(app, extra.id);
     await extra.page.locator("input").focus();
+    await app.evaluate(({ BrowserWindow }, id) => {
+      const wc = BrowserWindow.fromId(id).webContents;
+      const execute = wc.executeJavaScript.bind(wc);
+      wc.executeJavaScript = (script, ...args) => {
+        // Navigation installs no confirmation observer. An unnecessary cleanup
+        // round trip must not keep its lock and discard the next shortcut.
+        if (script.endsWith(")(undefined, false, undefined, true)")) return new Promise(() => {});
+        return execute(script, ...args);
+      };
+    }, extra.id);
     await press(app, extra.id, "X", { modifiers: ["alt"] });
     await expect(extra.page.getByRole("heading", { name: "Codex", exact: true })).toBeVisible();
     await press(app, extra.id, "Q", { modifiers: ["alt"] });

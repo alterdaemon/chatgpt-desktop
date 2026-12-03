@@ -579,7 +579,9 @@ async function runChatGPTAction(action, window) {
   } catch {
     console.warn("ChatGPT shortcut action unavailable.");
   } finally {
-    try { await inspect(undefined, false); } catch {}
+    if (action === "temporary") {
+      try { await inspect(undefined, false); } catch {}
+    }
     if (navigationMenuCss && !window.isDestroyed()) {
       await window.webContents.removeInsertedCSS(navigationMenuCss).catch(() => {});
     }
