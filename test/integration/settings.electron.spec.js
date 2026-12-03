@@ -12,6 +12,15 @@ const {
 
 test.describe.configure({ mode: "serial" });
 
+const DEFAULT_SHORTCUTS = {
+  newWindow: "Control+N",
+  settings: "Control+,",
+  home: "Alt+Q",
+  codex: "Alt+X",
+  projects: "Alt+P",
+  schedule: "Alt+S",
+  temporary: "Control+T",
+};
 const DEFAULT_SETTINGS = {
   spellCheckEnabled: false,
   showShortcut: "CommandOrControl+Shift+Space",
@@ -19,33 +28,63 @@ const DEFAULT_SETTINGS = {
   vimiumNavigationEnabled: true,
   trustedNavigationHosts: [],
   userAgentMode: "browser",
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
-for (const [name, editor, modifiers] of [
+function press(app, key, modifiers, repeat = false) {
+  return app.evaluate(({ BrowserWindow }, { key, modifiers, repeat }) => new Promise(resolve => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    wc.once("before-input-event", event => resolve(event.defaultPrevented));
+    wc.sendInputEvent({ type: "keyDown", keyCode: key, modifiers: repeat ? [...modifiers, "isAutoRepeat"] : modifiers });
+    wc.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
+  }), { key, modifiers, repeat });
+}
+
+for (const [name, editor, modifiers, key = ",", binding = "Control+,"] of [
   ["Control+,", "#prompt-textarea", ["control"]],
   ["Control+, in the current composer", "#composer-input", ["control"]],
+  ["remapped Control+Alt+,", "#composer-input", ["control", "alt"], ",", "Control+Alt+,"],
+  ["remapped shifted punctuation", "#composer-input", ["control", "shift"], "?", "Control+Shift+?"],
+  ["remapped implicit shifted punctuation", "#composer-input", ["control", "shift"], "?", "Control+?"],
 ]) test(`${name} opens actual Settings while typing without a global shortcut`, async () => {
   const fixture = await startFixtureServer("settings-navigation-fixture.html");
-  const profile = createProfile({ css: "body { font-family: monospace !important; font-size: 19px !important; }", settings: JSON.stringify({ ...DEFAULT_SETTINGS, zoomFactor: 1.25 }) });
+  const profile = createProfile({ css: "body { font-family: monospace !important; font-size: 19px !important; }", settings: JSON.stringify({ ...DEFAULT_SETTINGS, zoomFactor: 1.25, shortcuts: { settings: binding } }) });
   const app = await launchApp(profile, fixture.url);
   try {
     const page = await app.firstWindow();
     await page.waitForURL(fixture.url);
-    await page.evaluate(() => { window.__settingsDocumentMarker = true; });
+    await page.evaluate(() => {
+      window.__settingsDocumentMarker = true;
+      window.__settingsTransitions = 0;
+      addEventListener("popstate", () => { window.__settingsTransitions++; });
+    });
+    await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      const execute = wc.executeJavaScript.bind(wc);
+      wc.__fixtureSettingsCalls = 0;
+      wc.executeJavaScript = (script, ...args) => {
+        if (script.includes("const target =") && script.includes("/settings/account")) wc.__fixtureSettingsCalls++;
+        return execute(script, ...args);
+      };
+    });
     let documentRequests = 0;
     page.on("request", request => { if (request.resourceType() === "document") documentRequests++; });
     await page.locator(editor).focus();
-    expect(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered("Control+,"))).toBe(false);
+    expect(await app.evaluate(({ globalShortcut }, binding) => globalShortcut.isRegistered(binding), binding)).toBe(false);
     expect(await app.evaluate(({ Menu }) => {
       const item = Menu.getApplicationMenu().getMenuItemById("chatgpt-settings");
       return { accelerator: item.accelerator, enabled: item.enabled };
-    })).toEqual({ accelerator: "Control+,", enabled: true });
+    })).toEqual({ accelerator: binding, enabled: true });
+    expect(await app.evaluate(({ BrowserWindow }, { key, modifiers }) => {
+      const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+      BrowserWindow.getAllWindows()[0].webContents.emit("before-input-event", event, {
+        type: "keyDown", key, code: key === "," ? "Comma" : "Slash", control: true,
+        alt: modifiers.includes("alt"), shift: modifiers.includes("shift"), meta: false, isComposing: true,
+      });
+      return event.defaultPrevented;
+    }, { key, modifiers })).toBe(false);
     // CDP keyboard events bypass before-input-event; use Electron's input pipeline.
-    await app.evaluate(({ BrowserWindow }, modifiers) => {
-      const contents = BrowserWindow.getAllWindows()[0].webContents;
-      contents.sendInputEvent({ type: "keyDown", keyCode: ",", modifiers });
-      contents.sendInputEvent({ type: "keyUp", keyCode: ",", modifiers });
-    }, modifiers);
+    expect(await press(app, key, modifiers)).toBe(true);
     await expect(page).toHaveURL(new URL("/settings/account", fixture.url).href);
     await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
     await expect(page.locator('[data-app-shell-main-content-layout="full-bleed"] input')).toBeVisible();
@@ -55,6 +94,9 @@ for (const [name, editor, modifiers] of [
     expect(await getZoomFactor(app)).toBe(1.25);
     await expect(page.locator("body")).toHaveCSS("font-family", "monospace");
     await expect(page.locator("body")).toHaveCSS("font-size", "19px");
+    expect(await press(app, key, modifiers, true)).toBe(true);
+    expect(await page.evaluate(() => window.__settingsTransitions)).toBe(1);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.__fixtureSettingsCalls)).toBe(1);
     await page.goBack();
     await expect(page.locator(editor)).toBeVisible();
     // The old shortcut is not intercepted and must not reopen Settings.
@@ -65,6 +107,50 @@ for (const [name, editor, modifiers] of [
     });
     expect(page.url()).toBe(fixture.url);
     expect(await page.evaluate(() => window.__settingsDocumentMarker)).toBe(true);
+    if (binding !== "Control+,") {
+      expect(await press(app, ",", ["control"])).toBe(false);
+      // Model a layout whose unshifted physical Comma produces semicolon.
+      expect(await app.evaluate(({ BrowserWindow }) => {
+        const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        BrowserWindow.getAllWindows()[0].webContents.emit("before-input-event", event,
+          { type: "keyDown", key: ";", code: "Comma", control: true, alt: false, shift: false, meta: false });
+        return event.defaultPrevented;
+      })).toBe(false);
+      expect(page.url()).toBe(fixture.url);
+    }
+    if (key === "?") {
+      await page.evaluate(() => { window.__settingsTransitions = 0; });
+      await clickMenuItem(app, "ChatGPT Settings");
+      await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.__settingsTransitions)).toBe(1);
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.__fixtureSettingsCalls)).toBe(2);
+      await page.goBack();
+      await expect(page.locator(editor)).toBeVisible();
+      await page.evaluate(() => { window.__settingsTransitions = 0; });
+      // Independently exercise Electron's accelerator, not just the input matcher
+      // and the menu's displayed string. Restore all listeners even on failure.
+      await app.evaluate(({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents;
+        wc.__fixtureInputListeners = wc.listeners("before-input-event");
+        for (const listener of wc.__fixtureInputListeners) wc.removeListener("before-input-event", listener);
+      });
+      try {
+        await press(app, key, modifiers);
+        await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+        expect(await page.evaluate(() => window.__settingsTransitions)).toBe(1);
+        expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.__fixtureSettingsCalls)).toBe(3);
+      } finally {
+        await app.evaluate(({ BrowserWindow }) => {
+          const wc = BrowserWindow.getAllWindows()[0].webContents;
+          for (const listener of wc.__fixtureInputListeners) wc.on("before-input-event", listener);
+          delete wc.__fixtureInputListeners;
+        });
+      }
+      expect(documentRequests).toBe(0);
+      expect(await page.evaluate(() => window.__settingsDocumentMarker)).toBe(true);
+      expect(await getZoomFactor(app)).toBe(1.25);
+      await expect(page.locator("body")).toHaveCSS("font-family", "monospace");
+    }
   } finally {
     await app.close();
     await fixture.close();
@@ -296,11 +382,77 @@ test.describe("settings file handling at startup", () => {
       await expect
         .poll(() => page.locator("#prompt-textarea").getAttribute("spellcheck"))
         .toBe("true");
-      expect(profile.readSettings().showShortcut).toBe("Control+Alt+G");
+      expect(profile.readSettings()).toEqual({
+        ...DEFAULT_SETTINGS, spellCheckEnabled: true, showShortcut: "Control+Alt+G",
+        zoomFactor: 1.5, vimiumNavigationEnabled: false,
+      });
     } finally {
       await app.close();
       profile.remove();
     }
+  });
+
+  test("fills a partial local map, normalizes aliases and defaults only malformed entries", async () => {
+    const profile = createProfile({ settings: JSON.stringify({
+      showShortcut: "Control+Alt+G", zoomFactor: 1.5,
+      shortcuts: { projects: "ctrl+alt+p", temporary: null, unknown: "Alt+U" },
+    }) });
+    let app;
+    try {
+      app = await launchApp(profile, fixture.url);
+      await (await app.firstWindow()).waitForURL(fixture.url);
+      expect(profile.readSettings()).toEqual({
+        ...DEFAULT_SETTINGS, showShortcut: "Control+Alt+G", zoomFactor: 1.5,
+        shortcuts: { ...DEFAULT_SHORTCUTS, projects: "Control+Alt+P" },
+      });
+    } finally { await app?.close(); profile.remove(); }
+  });
+
+  test("unrelated saves retain the active local map and Quit/edit/relaunch restores replacements", async () => {
+    const navigation = await startFixtureServer("settings-navigation-fixture.html");
+    const shortcuts = { ...DEFAULT_SHORTCUTS, settings: "Control+Alt+,", projects: "Control+Alt+P" };
+    const profile = createProfile({ settings: JSON.stringify({ showShortcut: "Control+Alt+G", shortcuts }) });
+    let app;
+    try {
+      app = await launchApp(profile, navigation.url);
+      await (await app.firstWindow()).waitForURL(navigation.url);
+      const retained = () => expect(profile.readSettings()).toMatchObject({ showShortcut: "Control+Alt+G", shortcuts });
+      retained();
+      await clickMenuItem(app, "Spellcheck", { checked: true });
+      retained();
+      await clickZoomItem(app, "Zoom In");
+      retained();
+      await clickMenuItem(app, "Vimium-Style Navigation", { checked: false });
+      retained();
+      await app.evaluate(async ({ Menu, dialog }) => {
+        const showMessageBox = dialog.showMessageBox;
+        dialog.showMessageBox = async () => ({ response: 1 });
+        try { await Menu.getApplicationMenu().getMenuItemById("performance-mode-on").click(); }
+        finally { dialog.showMessageBox = showMessageBox; }
+      });
+      retained();
+      await clickMenuItem(app, "Save Settings");
+      expect(profile.readSettings()).toEqual({
+        ...DEFAULT_SETTINGS, spellCheckEnabled: true, showShortcut: "Control+Alt+G", zoomFactor: expect.any(Number),
+        vimiumNavigationEnabled: false, userAgentMode: "native", shortcuts,
+      });
+      expect(profile.readSettings().zoomFactor).toBeCloseTo(1.1, 5);
+      const closed = app.waitForEvent("close");
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({ type: "keyDown", keyCode: "Q", modifiers: ["control"] })).catch(() => {});
+      await closed;
+      app = null;
+      shortcuts.settings = "Control+Alt+O";
+      fs.writeFileSync(profile.settingsPath, JSON.stringify({ ...profile.readSettings(), shortcuts }));
+      app = await launchApp(profile, navigation.url);
+      const page = await app.firstWindow();
+      await page.waitForURL(navigation.url);
+      retained();
+      expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").accelerator)).toBe("Control+Alt+O");
+      expect(await press(app, ",", ["control", "alt"])).toBe(false);
+      expect(await press(app, "O", ["control", "alt"])).toBe(true);
+      await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+      expect(await getZoomFactor(app)).toBeCloseTo(1.1, 5);
+    } finally { await app?.close(); await navigation.close(); profile.remove(); }
   });
 
   test("starts with fresh defaults and leaves populated former directories untouched and unused", async () => {

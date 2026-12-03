@@ -19,6 +19,10 @@ let finished = false;
 function finish(code) {
   if (finished) return;
   finished = true;
+  clearTimeout(timeout);
+  for (const window of additionalWindows) {
+    if (!window.isDestroyed()) window.destroy();
+  }
   fs.writeFileSync(output, JSON.stringify(result));
   app.exit(code);
 }
@@ -147,7 +151,8 @@ app.on("browser-window-created", (_event, window) => {
       }
       result.userAgent = await identity.verify(wc);
       if (!result.userAgent.verified) { result.error = "user-agent-identity-mismatch"; finish(5); return; }
-      result.menu = require("electron").Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").enabled;
+      const settingsMenu = Menu.getApplicationMenu().getMenuItemById("chatgpt-settings");
+      result.menu = Boolean(settingsMenu?.enabled && settingsMenu.accelerator === "Control+Alt+,");
       for (const mode of ["shortcut", "menu"]) {
         if (mode === "menu") {
           // Site New Chat is audit setup only, not proof of the optional Home binding.
@@ -165,8 +170,9 @@ app.on("browser-window-created", (_event, window) => {
         const font = await wc.executeJavaScript("getComputedStyle(document.body).fontFamily");
         window.focus();
         if (mode === "shortcut") {
-          wc.sendInputEvent({ type: "keyDown", keyCode: ",", modifiers: ["control"] });
-          wc.sendInputEvent({ type: "keyUp", keyCode: ",", modifiers: ["control"] });
+          // Explicit test input, independent of production shortcut parsing.
+          wc.sendInputEvent({ type: "keyDown", keyCode: ",", modifiers: ["control", "alt"] });
+          wc.sendInputEvent({ type: "keyUp", keyCode: ",", modifiers: ["control", "alt"] });
         } else {
           require("electron").Menu.getApplicationMenu().getMenuItemById("chatgpt-settings").click();
         }
@@ -179,7 +185,7 @@ app.on("browser-window-created", (_event, window) => {
       const font = await wc.executeJavaScript("getComputedStyle(document.body).fontFamily");
       const checkAction = async (name, key, temporary) => {
         await focusComposer();
-        await press(key);
+        await press(key, ["control", "alt"]);
         const state = await waitFor(page => page.home && page.composer && page.temporary === temporary && (temporary ? page.offControl : page.onControl));
         const passed = state.home && state.composer && state.temporary === temporary && (temporary ? state.offControl : state.onControl);
         result.actions.push({ name, ...state, passed, zoomPreserved: wc.getZoomFactor() === zoom,
@@ -187,9 +193,9 @@ app.on("browser-window-created", (_event, window) => {
         if (!passed) throw new Error("action-not-rendered");
         await delay(200);
       };
-      for (const [name, key] of [["home", "Q"], ["codex", "X"]]) {
+      for (const [name, key] of [["home", "H"], ["codex", "X"]]) {
         if (!(await inspect()).settingsReady) {
-          await press(",");
+          await press(",", ["control", "alt"]);
           if (!(await waitFor(page => page.settingsReady)).settingsReady) throw new Error("settings-not-rendered");
         }
         const available = await wc.executeJavaScript(`(() => {
@@ -204,12 +210,15 @@ app.on("browser-window-created", (_event, window) => {
           control.addEventListener("click", () => window.__navigationAuditClicks++, {once:true});
           return true;
         })()`);
-        await press(key, ["alt"]);
+        const navigationZoom = wc.getZoomFactor();
+        const navigationFont = await wc.executeJavaScript("getComputedStyle(document.body).fontFamily");
+        await press(key, ["control", "alt"]);
         const outcome = await wc.executeJavaScript("({clicks:window.__navigationAuditClicks,unchanged:location.href===window.__navigationAuditURL,sameDocument:window.__settingsAuditDocument===true})");
-        result.navigation.push({ name, available, ...outcome });
+        result.navigation.push({ name, available, ...outcome, zoomPreserved: wc.getZoomFactor() === navigationZoom,
+          fontPreserved: await wc.executeJavaScript(`getComputedStyle(document.body).fontFamily === ${JSON.stringify(navigationFont)}`) });
         if (available ? outcome.clicks !== 1 : !outcome.unchanged) throw new Error("navigation-dispatch-failed");
       }
-      await press(",");
+      await press(",", ["control", "alt"]);
       if (!(await waitFor(page => page.settingsReady)).settingsReady) throw new Error("settings-not-rendered");
       await checkAction("temporary-from-settings", "T", true);
       await checkAction("temporary-off-after-settings", "T", false);
@@ -217,7 +226,7 @@ app.on("browser-window-created", (_event, window) => {
       await checkAction("temporary-off", "T", false);
 
       for (const mode of ["f", "F"]) {
-        await press(",");
+        await press(",", ["control", "alt"]);
         if (!(await waitFor(page => page.settingsReady)).settingsReady) throw new Error("settings-not-rendered");
         const available = await wc.executeJavaScript(`(() => {
           const button = document.querySelector("#app-shell-sidebar nav button[role='link']");
@@ -251,10 +260,10 @@ app.on("browser-window-created", (_event, window) => {
       await preserved(wc, true);
       const primaryZoom = wc.getZoomFactor();
       const newWindowMenu = Menu.getApplicationMenu().getMenuItemById("new-window");
-      result.newWindowMenu = Boolean(newWindowMenu?.enabled && newWindowMenu.label === "New Window" && newWindowMenu.accelerator === "Control+N");
+      result.newWindowMenu = Boolean(newWindowMenu?.enabled && newWindowMenu.label === "New Window" && newWindowMenu.accelerator === "Control+Alt+N");
       if (!result.newWindowMenu) throw new Error("new-window-menu-unavailable");
       await focusComposer();
-      await press("N");
+      await press("N", ["control", "alt"]);
       const creationDeadline = Date.now() + 5000;
       while (!additionalWindows.length && Date.now() < creationDeadline) await delay(100);
       const extra = additionalWindows[0];
@@ -290,7 +299,7 @@ app.on("browser-window-created", (_event, window) => {
           !result.newWindow.security.debuggerDetached) throw new Error("new-window-state-failed");
 
       for (const [name, key] of [["projects", "P"], ["schedule", "S"]]) {
-        await press(",", ["control"], extra);
+        await press(",", ["control", "alt"], extra);
         if (!(await waitFor(page => page.settingsReady, extraWC)).settingsReady) throw new Error("extra-settings-not-rendered");
         // Settings can replace the normal sidebar with its own navigation.
         // New Chat is audit setup only: the production shortcut still activates
@@ -301,7 +310,7 @@ app.on("browser-window-created", (_event, window) => {
         const extraZoom = extraWC.getZoomFactor();
         const sidebar = (prepare = false, cleanup = false) => extraWC.executeJavaScript(`(${inspectSidebarNavigation})(${JSON.stringify(name)}, ${prepare}, ${cleanup})`);
         const before = await sidebar(true);
-        await press(key, ["alt"], extra);
+        await press(key, ["control", "alt"], extra);
         let state = await sidebar();
         const unavailableDeadline = Date.now() + 3500;
         const deadline = Date.now() + 50000;

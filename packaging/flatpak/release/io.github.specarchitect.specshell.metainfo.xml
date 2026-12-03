@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.1.1" date="2026-12-03">
+      <description>
+        <p>Customize the seven application shortcuts in the existing settings file, with editable defaults populated automatically. Fully quit before editing, then reopen to apply the bindings.</p>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-12-03">
       <description>
         <p>Open simultaneous ChatGPT windows with Ctrl+N, sharing the same sign-in and cache. Alt+P activates the Projects navigation button in the sidebar's left rail and Alt+S opens Schedule through its sidebar control.</p>

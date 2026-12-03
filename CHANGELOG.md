@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.1] - 2026-12-03
+
+### Added
+
+- Customize shortcuts for New Window, Settings, Home, Codex, Projects, Schedule and Temporary Chat through `shortcuts` in `specshell/settings.json`. Defaults appear automatically; fully quit before editing and reopen to apply changes.
+- Missing or invalid bindings use defaults. Duplicate bindings or Quit/zoom conflicts reset the local shortcut map with a warning; blank values do not disable actions.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added

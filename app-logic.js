@@ -99,29 +99,114 @@ function getBrowserUserAgent(userAgent) {
   return userAgent.replace(/\s(?:Electron|specshell)\/\S+/gi, "");
 }
 
-function isChatGPTSettingsShortcut(input) {
-  return input.type === "keyDown" && input.control && !input.alt && !input.meta && !input.isAutoRepeat &&
+const DEFAULT_SHORTCUTS = Object.freeze({
+  newWindow: "Control+N",
+  settings: "Control+,",
+  home: "Alt+Q",
+  codex: "Alt+X",
+  projects: "Alt+P",
+  schedule: "Alt+S",
+  temporary: "Control+T",
+});
+const SHORTCUT_MODIFIERS = {
+  control: ["control", "Control"], ctrl: ["control", "Control"],
+  alt: ["alt", "Alt"], shift: ["shift", "Shift"],
+  super: ["meta", "Super"], meta: ["meta", "Super"],
+  commandorcontrol: [process.platform === "darwin" ? "meta" : "control", "CommandOrControl"],
+  cmdorctrl: [process.platform === "darwin" ? "meta" : "control", "CommandOrControl"],
+};
+const SHORTCUT_KEYS = Object.fromEntries([
+  "Space", "Plus", "Tab", "Return", "Escape", "Backspace", "Delete", "Insert",
+  "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+].map(key => [key.toLowerCase(), key]));
+Object.assign(SHORTCUT_KEYS, { enter: "Return", esc: "Escape", arrowup: "Up", arrowdown: "Down", arrowleft: "Left", arrowright: "Right" });
+// Electron accelerators encode these symbols as Shift plus their base key.
+const SHIFTED_SHORTCUT_KEYS = Object.fromEntries([..."~!@#$%^&*()_+{}|:\"<>?"].map((key, index) => [key, "`1234567890-=[]\\;',./"[index]]));
+
+function shortcutKey(value) {
+  if (value === " ") return "Space";
+  if (value === "+") return "Plus";
+  if (typeof value !== "string") return null;
+  if (/^[!-~]$/.test(value)) return value.toUpperCase();
+  if (/^f(?:[1-9]|1\d|2[0-4])$/i.test(value)) return value.toUpperCase();
+  return Object.hasOwn(SHORTCUT_KEYS, value.toLowerCase()) ? SHORTCUT_KEYS[value.toLowerCase()] : null;
+}
+
+function parseShortcut(value) {
+  if (typeof value !== "string") return null;
+  const parts = value.trim().split("+").map(part => part.trim());
+  const namedKey = shortcutKey(parts.pop());
+  const shiftedKey = SHIFTED_SHORTCUT_KEYS[namedKey === "Plus" ? "+" : namedKey];
+  const key = shiftedKey || namedKey;
+  const modifiers = { control: "", alt: "", shift: "", meta: "" };
+  if (!key || !parts.length) return null;
+  for (const part of parts) {
+    const modifier = Object.hasOwn(SHORTCUT_MODIFIERS, part.toLowerCase()) && SHORTCUT_MODIFIERS[part.toLowerCase()];
+    if (!modifier || modifiers[modifier[0]]) return null;
+    modifiers[modifier[0]] = modifier[1];
+  }
+  if (!modifiers.control && !modifiers.alt && !modifiers.meta) return null;
+  const accelerator = [...Object.values(modifiers).filter(Boolean), namedKey].join("+");
+  if (shiftedKey) modifiers.shift = "Shift";
+  return {
+    key,
+    ...Object.fromEntries(Object.entries(modifiers).map(([field, label]) => [field, Boolean(label)])),
+    accelerator,
+  };
+}
+
+function matchesShortcut(input, binding) {
+  if (input.type !== "keyDown" || input.isComposing) return false;
+  const shortcut = parseShortcut(binding);
+  const namedKey = shortcutKey(input.key);
+  const key = (input.shift && SHIFTED_SHORTCUT_KEYS[namedKey === "Plus" ? "+" : namedKey]) || namedKey;
+  return Boolean(shortcut && key === shortcut.key &&
+    ["control", "alt", "shift", "meta"].every(field => Boolean(input[field]) === shortcut[field]));
+}
+
+function normalizeShortcuts(value) {
+  const map = { ...DEFAULT_SHORTCUTS };
+  const seen = new Set();
+  let conflict = false;
+  for (const action of Object.keys(map)) {
+    const custom = value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, action) && value[action];
+    const chord = parseShortcut(custom) || parseShortcut(map[action]);
+    map[action] = chord.accelerator;
+    const signature = JSON.stringify([chord.key, chord.control, chord.alt, chord.shift, chord.meta]);
+    const quit = chord.key === "Q" && (chord.control || chord.meta);
+    const zoomModifier = process.platform === "darwin" ? chord.meta && !chord.control : chord.control && !chord.meta;
+    const zoom = zoomModifier && !chord.alt &&
+      ((chord.key === "=" && chord.shift) || (chord.key === "-" && !chord.shift));
+    if (seen.has(signature) || quit || zoom) conflict = true;
+    seen.add(signature);
+  }
+  if (conflict) {
+    console.warn("Conflicting local shortcuts; using the default local bindings.");
+    return { ...DEFAULT_SHORTCUTS };
+  }
+  return map;
+}
+
+function isChatGPTSettingsShortcut(input, binding = DEFAULT_SHORTCUTS.settings) {
+  if (input.isAutoRepeat || input.isComposing || input.type !== "keyDown") return false;
+  if (matchesShortcut(input, binding)) return true;
+  const chord = parseShortcut(binding);
+  const defaultComma = chord?.key === "," && chord.control && !chord.alt && !chord.shift && !chord.meta;
+  return defaultComma && input.control && !input.alt && !input.meta &&
     (input.key === "," || (input.code === "Comma" && !input.shift));
 }
 
-function isNewWindowShortcut(input) {
-  return input.type === "keyDown" && Boolean(input.control) && !input.alt && !input.shift && !input.meta &&
-    !input.isComposing && (input.key || "").toLowerCase() === "n";
+function isNewWindowShortcut(input, binding = DEFAULT_SHORTCUTS.newWindow) {
+  return matchesShortcut(input, binding);
 }
 
-function getChatGPTActionShortcut(input) {
-  if (input.type !== "keyDown" || input.shift || input.meta || input.isComposing) {
-    return null;
-  }
-  const key = (input.key || "").toLowerCase();
-  if (input.alt && !input.control) {
-    return key === "q" ? "home" : key === "x" ? "codex" : key === "p" ? "projects" : key === "s" ? "schedule" : null;
-  }
-  return input.control && !input.alt && key === "t" ? "temporary" : null;
+function getChatGPTActionShortcut(input, shortcuts = DEFAULT_SHORTCUTS) {
+  return ["home", "codex", "projects", "schedule", "temporary"]
+    .find(action => matchesShortcut(input, shortcuts[action])) || null;
 }
 
 function normalizeSettings(settings, defaults) {
-  const normalized = { ...defaults };
+  const normalized = { ...defaults, shortcuts: normalizeShortcuts(settings && settings.shortcuts) };
 
   if (!settings || typeof settings !== "object") {
     return normalized;
@@ -200,6 +285,7 @@ function getInitialUrl(environment = process.env) {
 module.exports = {
   BUILT_IN_TRUSTED_HOSTS,
   DEFAULT_INITIAL_URL,
+  DEFAULT_SHORTCUTS,
   clampZoomFactor,
   getBrowserUserAgent,
   getChatGPTActionShortcut,
@@ -211,6 +297,8 @@ module.exports = {
   isNewWindowShortcut,
   isTrustedNavigationUrl,
   loadScriptManifest,
+  matchesShortcut,
   normalizeSettings,
+  normalizeShortcuts,
   normalizeTrustedHosts,
 };

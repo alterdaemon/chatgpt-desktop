@@ -8,6 +8,7 @@
 const path = require("path");
 const fs = require("fs");
 const {
+  DEFAULT_SHORTCUTS,
   clampZoomFactor,
   getBrowserUserAgent,
   getChatGPTActionShortcut,
@@ -51,6 +52,7 @@ const initialUrl = getInitialUrl(process.env);
 const deniedPermissionsLogged = new Set();
 const DEFAULT_SHOW_SHORTCUT = "CommandOrControl+Shift+Space";
 let showShortcut = DEFAULT_SHOW_SHORTCUT;
+let shortcuts = { ...DEFAULT_SHORTCUTS };
 const REPO_URL = "https://github.com/specArchitect/specShell";
 let cachedVimiumNavigationModule = "";
 let cachedSidebarUsageModule = "";
@@ -164,6 +166,7 @@ function loadSettings() {
     const settings = normalizeSettings(JSON.parse(rawSettings), {
       spellCheckEnabled,
       showShortcut,
+      shortcuts,
       zoomFactor,
       vimiumNavigationEnabled,
       userAgentMode,
@@ -172,6 +175,7 @@ function loadSettings() {
     trustedNavigationHosts = settings.trustedNavigationHosts;
     spellCheckEnabled = settings.spellCheckEnabled;
     showShortcut = settings.showShortcut;
+    shortcuts = settings.shortcuts;
     zoomFactor = settings.zoomFactor;
     vimiumNavigationEnabled = settings.vimiumNavigationEnabled;
     userAgentMode = settings.userAgentMode;
@@ -186,6 +190,7 @@ function saveSettings() {
         {
           spellCheckEnabled,
           showShortcut,
+          shortcuts,
           zoomFactor,
           vimiumNavigationEnabled,
           userAgentMode,
@@ -870,7 +875,7 @@ function createAppMenu() {
         {
           id: "new-window",
           label: "New Window",
-          accelerator: "Control+N",
+          accelerator: shortcuts.newWindow,
           click: () => createWindow(),
         },
         {
@@ -880,7 +885,7 @@ function createAppMenu() {
         {
           id: "chatgpt-settings",
           label: "ChatGPT Settings",
-          accelerator: "Control+,",
+          accelerator: shortcuts.settings,
           enabled: isOnApplicationPage(getActionWindow()),
           click: (_item, window) => openChatGPTSettings(getActionWindow(window)),
         },
@@ -1079,13 +1084,13 @@ function createWindow() {
       return;
     }
 
-    if (isNewWindowShortcut(input)) {
+    if (isNewWindowShortcut(input, shortcuts.newWindow)) {
       event.preventDefault();
       if (!input.isAutoRepeat) createWindow();
       return;
     }
 
-    const chatAction = getChatGPTActionShortcut(input);
+    const chatAction = getChatGPTActionShortcut(input, shortcuts);
     if (chatAction && isOnApplicationPage(window)) {
       event.preventDefault();
       if (!input.isAutoRepeat) runChatGPTAction(chatAction, window);
@@ -1093,7 +1098,7 @@ function createWindow() {
     }
 
     // Consume repeats as well, so the native accelerator cannot reopen Settings.
-    if (isChatGPTSettingsShortcut({ ...input, isAutoRepeat: false }) && isOnApplicationPage(window)) {
+    if (isChatGPTSettingsShortcut({ ...input, isAutoRepeat: false }, shortcuts.settings) && isOnApplicationPage(window)) {
       event.preventDefault();
       if (!input.isAutoRepeat) openChatGPTSettings(window);
       return;

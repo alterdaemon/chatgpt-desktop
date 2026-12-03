@@ -106,6 +106,10 @@ test.describe("without customization files", () => {
       vimiumNavigationEnabled: true,
       trustedNavigationHosts: [],
       userAgentMode: "browser",
+      shortcuts: {
+        newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X",
+        projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
+      },
     });
   });
 });

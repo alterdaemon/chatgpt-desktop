@@ -1,3 +1,4 @@
+const fs = require("fs");
 const { test, expect } = require("@playwright/test");
 const { startFixtureServer } = require("../helpers/fixture-server");
 const { createProfile, launchApp, clickMenuItem, getZoomFactor, trackExternalOpens, readExternalOpens } = require("../helpers/launch-app");
@@ -6,11 +7,27 @@ test.describe.configure({ mode: "serial" });
 let app, page, profile, fixture;
 const overlay = "[data-specshell-hints='true']";
 async function press(key, { repeat = false, modifiers = /^[qxps]$/i.test(key) ? ["alt"] : ["control"] } = {}) {
-  await app.evaluate(({ BrowserWindow }, { key, repeat, modifiers }) => {
+  return app.evaluate(({ BrowserWindow }, { key, repeat, modifiers }) => new Promise(resolve => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
+    wc.once("before-input-event", event => resolve(event.defaultPrevented));
     wc.sendInputEvent({ type: "keyDown", keyCode: key, modifiers: repeat ? [...modifiers, "isAutoRepeat"] : modifiers });
     wc.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
-  }, { key, repeat, modifiers });
+  }), { key, repeat, modifiers });
+}
+async function restartWithShortcuts(shortcuts) {
+  await app.close();
+  fs.writeFileSync(profile.settingsPath, JSON.stringify({ ...profile.readSettings(), shortcuts }));
+  app = await launchApp(profile, fixture.url);
+  page = await app.firstWindow();
+  await page.waitForURL(fixture.url);
+  await trackExternalOpens(app);
+}
+function modeledInput(input) {
+  return app.evaluate(({ BrowserWindow }, input) => {
+    const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    BrowserWindow.getAllWindows()[0].webContents.emit("before-input-event", event, { type: "keyDown", alt: false, control: false, shift: false, meta: false, ...input });
+    return event.defaultPrevented;
+  }, input);
 }
 async function route(path) {
   await page.evaluate(path => {
@@ -572,4 +589,91 @@ for (const [path, mode, count] of [["/settings/account", "f", 27], ["/projects",
     await expect(page.locator(overlay)).toHaveCount(0);
     expect(await counts()).toMatchObject({ back: 1, submitted: 0 });
   } finally { await clickMenuItem(app, "Vimium-Style Navigation", { checked: false }); }
+});
+
+test("all five remapped page actions replace their old keys, remain local and consume repeats", async () => {
+  const actions = [
+    ["home", "1", "Q", ["alt"], "Home"],
+    ["codex", "2", "X", ["alt"], "Codex"],
+    ["projects", "3", "P", ["alt"], "Projects"],
+    ["schedule", "4", "S", ["alt"], "Schedules"],
+    ["temporary", "5", "T", ["control"], "Temporary chat"],
+  ];
+  const shortcuts = Object.fromEntries(actions.map(([action, key]) => [action, `Control+Alt+${key}`]));
+  await restartWithShortcuts(shortcuts);
+  expect(await app.evaluate(({ globalShortcut }, keys) => keys.map(key => globalShortcut.isRegistered(key)), Object.values(shortcuts))).toEqual([false, false, false, false, false]);
+  let documents = 0;
+  page.on("request", request => { if (request.resourceType() === "document") documents++; });
+  for (const [action, key, oldKey, oldModifiers, heading] of actions) {
+    await route(action === "home" ? "/projects" : "/");
+    await page.locator("main input, main textarea").focus();
+    expect(await press(oldKey, { modifiers: oldModifiers })).toBe(false);
+    await expect.poll(counts).toMatchObject({ pageKeys: 1 });
+    expect(await press(key, { modifiers: ["control", "alt", "shift"] })).toBe(false);
+    expect(await modeledInput({ key, control: true, alt: true, isComposing: true })).toBe(false);
+    expect(await press(key, { modifiers: ["control", "alt"], repeat: true })).toBe(true);
+    expect(await counts()).toMatchObject({ home: 0, codex: 0, projects: 0, schedule: 0, temporary: 0 });
+    expect(await press(key, { modifiers: ["control", "alt"] })).toBe(true);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    expect(await press(key, { modifiers: ["control", "alt"], repeat: true })).toBe(true);
+    await page.waitForTimeout(150);
+    expect(await counts()).toEqual({
+      home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0,
+      temporary: 0, back: 0, pageKeys: 1, submitted: 0, decoy: 0, [action]: 1,
+    });
+    expect(await page.evaluate(() => window.__actionDocument)).toBe(true);
+    expect(await getZoomFactor(app)).toBe(1.25);
+    await expect(page.locator("body")).toHaveCSS("font-family", "monospace");
+  }
+  expect(documents).toBe(0);
+  expect(await readExternalOpens(app)).toEqual([]);
+  await page.goto(fixture.altUrl);
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.focus(); win.webContents.focus();
+  });
+  await page.waitForFunction(() => document.hasFocus());
+  for (const [, key] of actions) expect(await press(key, { modifiers: ["control", "alt"] })).toBe(false);
+  expect(await counts()).toMatchObject({ home: 0, codex: 0, projects: 0, schedule: 0, temporary: 0, submitted: 0 });
+  await page.goto(fixture.url);
+});
+
+test("a valid Home/Projects swap assigns each former key to its new action", async () => {
+  await restartWithShortcuts({ home: "Alt+P", projects: "Alt+Q" });
+  expect(profile.readSettings().shortcuts).toMatchObject({ home: "Alt+P", projects: "Alt+Q" });
+  await route("/");
+  expect(await press("Q")).toBe(true);
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  expect(await counts()).toMatchObject({ projects: 1, home: 0, projectsHeading: 0 });
+  expect(await press("P")).toBe(true);
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  expect(await counts()).toMatchObject({ projects: 1, home: 1, newChat: 0, pageKeys: 0 });
+});
+
+test("an implicit shifted-punctuation page binding consumes native input and repeats", async () => {
+  await restartWithShortcuts({ projects: "Alt+!" });
+  await route("/");
+  expect(await press("1", { modifiers: ["alt", "shift"] })).toBe(true);
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  expect(await press("1", { modifiers: ["alt", "shift"], repeat: true })).toBe(true);
+  await page.waitForTimeout(150);
+  expect(await counts()).toMatchObject({ projects: 1, projectsHeading: 0, pageKeys: 0 });
+});
+
+for (const [binding, input] of [
+  ["Control+Shift+,", { key: ",", code: "Comma", control: true, shift: true }],
+  ["Control+;", { key: ";", code: "Comma", control: true }],
+]) test(`modeled layout: exact Projects ${binding} precedes default Settings comma compatibility`, async () => {
+  await restartWithShortcuts({ projects: binding });
+  await route("/");
+  expect(await modeledInput(input)).toBe(true);
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  expect(await counts()).toMatchObject({ projects: 1, projectsHeading: 0, home: 0, pageKeys: 0 });
+  await route("/");
+  expect(await press(",")).toBe(true);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await route("/");
+  expect(await modeledInput({ key: ":", code: "Comma", control: true })).toBe(true);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  expect(await counts()).toMatchObject({ projects: 0, home: 0, newChat: 0, temporary: 0 });
 });

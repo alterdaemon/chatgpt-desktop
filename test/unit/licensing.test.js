@@ -39,7 +39,7 @@ test("README omits removed credits and keeps the requested license section order
   assert.ok(!readme.includes("Stephan Coertzen"));
   assert.ok(!readme.includes(require("../../package.json").author.email));
   assert.ok(!readme.includes("(build/icons/LICENSE)"));
-  assert.match(readme, /^\*Developed by specArchitect\*$/m);
+  assert.match(readme, /^# specShell$/m);
   const author = "[alter.daemon (specArchitect)](https://github.com/alterdaemon)";
   assert.ok(read("CHANGELOG.md").includes(author));
   const license = `[Apache License 2.0](LICENSE) — Copyright (c) 2026 ${author}`;

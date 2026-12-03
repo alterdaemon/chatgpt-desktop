@@ -16,16 +16,23 @@ const {
   isNewWindowShortcut,
   isTrustedNavigationUrl,
   loadScriptManifest,
+  matchesShortcut,
   normalizeSettings,
+  normalizeShortcuts,
   normalizeTrustedHosts,
 } = require("../../app-logic");
 
+const defaultShortcuts = {
+  newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X",
+  projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
+};
 const defaults = {
   spellCheckEnabled: false,
   showShortcut: "CommandOrControl+Shift+Space",
   zoomFactor: 1,
   vimiumNavigationEnabled: true,
   userAgentMode: "browser",
+  shortcuts: defaultShortcuts,
 };
 
 function withTempDirectory(run) {
@@ -54,6 +61,7 @@ test("normalizes valid settings and rejects malformed values", () => {
       zoomFactor: 3,
       vimiumNavigationEnabled: false,
       userAgentMode: "browser",
+      shortcuts: defaultShortcuts,
     }
   );
   assert.deepEqual(normalizeSettings({ showShortcut: "", zoomFactor: Number.NaN }, defaults), defaults);
@@ -101,10 +109,93 @@ test("rejects blank shortcuts and non-finite zoom factors", () => {
 test("returns a fresh settings object instead of mutating the defaults", () => {
   const normalized = normalizeSettings({ spellCheckEnabled: true }, defaults);
   normalized.showShortcut = "Control+Alt+Z";
+  normalized.shortcuts.projects = "Control+Alt+P";
 
   assert.notEqual(normalized, defaults);
   assert.equal(defaults.showShortcut, "CommandOrControl+Shift+Space");
   assert.equal(defaults.spellCheckEnabled, false);
+  assert.equal(defaults.shortcuts.projects, "Alt+P");
+});
+
+test("populates all seven local defaults and merges a partial map", () => {
+  for (const payload of [undefined, null, [], "shortcuts", false, 1]) {
+    assert.deepEqual(normalizeShortcuts(payload), defaultShortcuts);
+  }
+  assert.deepEqual(normalizeShortcuts({ projects: "ctrl+alt+p", unknown: "Alt+U" }), {
+    ...defaultShortcuts, projects: "Control+Alt+P",
+  });
+  assert.deepEqual(normalizeShortcuts(Object.create({ projects: "Control+Alt+P" })), defaultShortcuts);
+});
+
+test("invalid local fields default individually without discarding valid choices", () => {
+  for (const value of [undefined, null, 1, {}, [], "", "  ", "P", "Shift+P", "Control", "Control+Shift",
+    "Control+P Control+S", "Control++", "Control+Control+P", "AltGr+P", "Control+F25", "Control+MediaPlayPause"]) {
+    assert.deepEqual(normalizeShortcuts({ projects: value, schedule: "Control+Alt+S" }), {
+      ...defaultShortcuts, schedule: "Control+Alt+S",
+    }, String(value));
+  }
+});
+
+test("normalizes aliases and ordinary named keys for both matching and menus", () => {
+  const map = normalizeShortcuts({
+    newWindow: " ctrl + alt + n ", settings: "CTRL+ALT+,", home: "alt+7",
+    codex: "meta+shift+x", projects: "cmdorctrl+alt+p", schedule: "alt+f24", temporary: "ctrl+space",
+  });
+  assert.deepEqual(map, {
+    newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Alt+7", codex: "Shift+Super+X",
+    projects: "CommandOrControl+Alt+P", schedule: "Alt+F24", temporary: "Control+Space",
+  });
+  for (const [binding, key] of [["Control+Space", " "], ["Alt+Plus", "+"], ["Alt+Enter", "Enter"],
+    ["Alt+Esc", "Escape"], ["Alt+Up", "ArrowUp"], ["Alt+PageDown", "PageDown"],
+    ["Alt+Delete", "Delete"], ["Alt+F24", "F24"], ["Alt+;", ";"]]) {
+    const control = binding.startsWith("Control+");
+    assert.equal(matchesShortcut({ type: "keyDown", key, control, alt: !control, shift: key === "+" }, binding), true, binding);
+  }
+  assert.equal(matchesShortcut({ type: "keyDown", key: "p", alt: true,
+    [process.platform === "darwin" ? "meta" : "control"]: true }, map.projects), true);
+  assert.equal(matchesShortcut({ type: "keyDown", key: "X", meta: true, shift: true }, map.codex), true);
+});
+
+test("duplicate and fixed Quit/zoom conflicts reset only the local map with one warning", t => {
+  const warning = t.mock.method(console, "warn", () => {});
+  const platformControl = process.platform === "darwin" ? "Super" : "Control";
+  for (const shortcuts of [
+    { home: "ctrl+alt+p", projects: "CONTROL+ALT+P" },
+    { home: `${platformControl}+P`, projects: "CmdOrCtrl+P" },
+    { projects: "Control+Alt+Q" }, { projects: "Super+Shift+Q" },
+    { projects: "CommandOrControl+Plus" }, { projects: "CommandOrControl+Shift+=" },
+    { projects: "CommandOrControl+-" },
+    { home: "Alt+!", projects: "Alt+Shift+1" },
+    { home: "Alt+Plus", projects: "Alt+Shift+=" },
+  ]) {
+    const before = warning.mock.callCount();
+    const normalized = normalizeSettings({ shortcuts, showShortcut: "Control+Alt+Z", zoomFactor: 1.5 }, defaults);
+    assert.deepEqual(normalized.shortcuts, defaultShortcuts);
+    assert.equal(normalized.showShortcut, "Control+Alt+Z");
+    assert.equal(normalized.zoomFactor, 1.5);
+    assert.equal(warning.mock.callCount(), before + 1);
+  }
+});
+
+test("valid swaps are accepted and normalization never mutates its input", () => {
+  const input = { home: "Alt+P", projects: "Alt+Q" };
+  const expected = { ...defaultShortcuts, ...input };
+  assert.deepEqual(normalizeShortcuts(input), expected);
+  assert.deepEqual(input, { home: "Alt+P", projects: "Alt+Q" });
+  const first = normalizeShortcuts();
+  first.home = "Control+Alt+H";
+  assert.deepEqual(normalizeShortcuts(), defaultShortcuts);
+});
+
+test("shifted punctuation matches Electron's effective key/modifier combinations", () => {
+  for (const [binding, key] of [["Alt+!", "!"], ["Alt+Shift+1", "!"],
+    ["Alt+Plus", "+"], ["Alt+Shift+=", "+"], ["Alt+?", "?"], ["Alt+Shift+/", "?"]]) {
+    const input = { type: "keyDown", key, alt: true, shift: true };
+    assert.equal(matchesShortcut(input, binding), true, binding);
+    assert.equal(matchesShortcut({ ...input, control: true }, binding), false, binding);
+    assert.equal(matchesShortcut({ ...input, isComposing: true }, binding), false, binding);
+  }
+  assert.equal(normalizeShortcuts({ projects: "Control+=" }).projects, "Control+=");
 });
 
 test("clamps the zoom factor to the supported range", () => {
@@ -149,6 +240,17 @@ test("Settings shortcut accepts Control+comma but not the old Control+period", (
   ]) assert.equal(isChatGPTSettingsShortcut({ ...base, ...changes }), false);
 });
 
+test("equivalent Settings modifier aliases retain default comma-layout compatibility", () => {
+  const binding = normalizeShortcuts({ settings: "CmdOrCtrl+," }).settings;
+  const input = { type: "keyDown", key: ";", code: "Comma", control: true };
+  if (process.platform !== "darwin") {
+    assert.equal(isChatGPTSettingsShortcut(input, binding), true);
+    assert.equal(isChatGPTSettingsShortcut({ ...input, key: ",", shift: true }, binding), true);
+  } else {
+    assert.equal(isChatGPTSettingsShortcut(input, binding), false);
+  }
+});
+
 test("New Window accepts only Control+N key-downs, including repeats for consumption", () => {
   const base = { type: "keyDown", key: "n", code: "KeyN", control: true };
   assert.equal(isNewWindowShortcut(base), true);
@@ -181,6 +283,38 @@ test("Alt+Q/Home, Alt+X/Codex, Alt+P/Projects, Alt+S/Schedule and Ctrl+T accept 
   for (const modifiers of [{control:true}, {alt:true}]) {
     assert.equal(getChatGPTActionShortcut({type:"keyDown",key:"b",...modifiers}), null);
   }
+});
+
+test("custom local chords replace defaults with exact modifiers and no IME actions", () => {
+  const shortcuts = normalizeShortcuts({ newWindow: "Control+Alt+N", settings: "Control+Alt+,",
+    home: "Control+Alt+H", codex: "Control+Alt+X", projects: "Control+Alt+P",
+    schedule: "Control+Alt+S", temporary: "Control+Alt+T" });
+  const input = { type: "keyDown", key: "p", control: true, alt: true };
+  assert.equal(getChatGPTActionShortcut(input, shortcuts), "projects");
+  for (const changes of [{ isAutoRepeat: true }, { key: "P" }]) {
+    assert.equal(getChatGPTActionShortcut({ ...input, ...changes }, shortcuts), "projects");
+  }
+  for (const changes of [{ alt: false }, { shift: true }, { meta: true }, { type: "keyUp" }, { isComposing: true }]) {
+    assert.equal(getChatGPTActionShortcut({ ...input, ...changes }, shortcuts), null);
+  }
+  assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "p", alt: true }, shortcuts), null);
+  assert.equal(isNewWindowShortcut({ ...input, key: "n" }, shortcuts.newWindow), true);
+  assert.equal(isNewWindowShortcut({ ...input, key: "n", alt: false }, shortcuts.newWindow), false);
+  assert.equal(isChatGPTSettingsShortcut({ ...input, key: "," }, shortcuts.settings), true);
+  assert.equal(isChatGPTSettingsShortcut({ ...input, key: ",", alt: false, code: "Comma" }, shortcuts.settings), false);
+  assert.equal(isChatGPTSettingsShortcut({ ...input, key: ",", isComposing: true }, shortcuts.settings), false);
+});
+
+test("exact logical chords are recognized before default Settings compatibility fallbacks", () => {
+  for (const [binding, input] of [
+    ["Control+Shift+,", { type: "keyDown", key: ",", code: "Comma", control: true, shift: true }],
+    ["Control+;", { type: "keyDown", key: ";", code: "Comma", control: true }],
+  ]) {
+    const shortcuts = normalizeShortcuts({ projects: binding });
+    assert.equal(getChatGPTActionShortcut(input, shortcuts), "projects");
+    assert.equal(isChatGPTSettingsShortcut(input), true);
+  }
+  assert.equal(isChatGPTSettingsShortcut({ type: "keyDown", key: ",", control: true }), true);
 });
 
 test("allows only supported external URL protocols", () => {

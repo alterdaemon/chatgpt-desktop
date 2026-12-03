@@ -48,6 +48,7 @@ function instrument({ unavailable = false } = {}) {
 async function serverFixture({ startup } = {}) {
   const requests = [];
   let releaseHold;
+  let failedResponse;
   const rich = { content: "Fixture interactive reply", metadata: { model_dil_v2: {
     code: "fixture-interactive-code", fallbackMarkdown: "Fixture fallback", fallbackMarkdownVersion: 1,
   } } };
@@ -57,7 +58,12 @@ async function serverFixture({ startup } = {}) {
     const native = /(?:Electron|specshell)\//i.test(agent || "");
     requests.push({ path: request.url, agent });
     if (request.url === "/" && native && startup) {
-      if (startup === "failed") request.socket.destroy();
+      if (startup === "failed") {
+        // Let fixture CDP attach before breaking the real document response.
+        response.writeHead(200, { "content-type": "text/html", "content-length": "1000000" });
+        response.write("<!doctype html><html><body>");
+        failedResponse = response;
+      }
       else {
         // Commit an unfinished document so fixture CDP can attach; never finish
         // its first response or fire did-finish-load. Recovery still cannot
@@ -93,6 +99,7 @@ async function serverFixture({ startup } = {}) {
   return {
     requests, rich, fallback, url: `http://127.0.0.1:${server.address().port}/`,
     release: () => releaseHold(),
+    failStartup: () => failedResponse.destroy(),
     close: () => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); },
   };
 }
@@ -292,7 +299,10 @@ for (const startup of ["failed", "pending"]) test(`native ${startup} first load 
     // Recovery belongs to the native frame/menu, not renderer readiness.
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
     await expect.poll(() => fixture.requests.length).toBeGreaterThan(0);
-    if (startup === "failed") await expect.poll(() => app.evaluate(() => global.__performance.failed)).toBe(true);
+    if (startup === "failed") {
+      fixture.failStartup();
+      await expect.poll(() => app.evaluate(() => global.__performance.failed)).toBe(true);
+    }
     else expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isLoadingMainFrame())).toBe(true);
     // Reachability is independently established BEFORE invoking a menu action.
     expect(await app.evaluate(({ BrowserWindow, globalShortcut }) => {

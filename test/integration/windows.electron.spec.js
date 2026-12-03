@@ -8,6 +8,11 @@ const {
   projectRoot, readExternalOpens, trackExternalOpens,
 } = require("../helpers/launch-app");
 
+const CUSTOM_SHORTCUTS = {
+  newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Alt+H", codex: "Alt+C",
+  projects: "Control+Alt+P", schedule: "Alt+Y", temporary: "Control+Alt+T",
+};
+
 // Only replace desktop integrations. All windows, input, navigation, session
 // policies and injected code still come from the real production entrypoint.
 function instrument(profile, { tray = true } = {}) {
@@ -248,17 +253,22 @@ test("asynchronous customization callbacks finish in their own window", async ()
   });
 });
 
-test("New Window and exact Ctrl+N create and focus one window without accelerator duplication", async () => {
-  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture }) => {
+for (const [binding, key, modifiers, showShortcut] of [
+  ["Control+N", "N", ["control"], "CommandOrControl+Shift+Space"],
+  ["Control+Alt+N", "N", ["control", "alt"], "Control+Alt+G"],
+  ["Control+Shift+?", "?", ["control", "shift"], "CommandOrControl+Shift+Space"],
+  ["Control+?", "?", ["control", "shift"], "CommandOrControl+Shift+Space"],
+]) test(`New Window and ${binding} create and focus one window without accelerator duplication`, async () => {
+  await withApp("chat-actions-fixture.html", { settings: { showShortcut, shortcuts: { newWindow: binding } } }, async ({ app, page, id, fixture }) => {
     expect(await app.evaluate(({ Menu }) => {
       const item = Menu.getApplicationMenu().getMenuItemById("new-window");
       return { label: item.label, accelerator: item.accelerator, enabled: item.enabled };
-    })).toEqual({ label: "New Window", accelerator: "Control+N", enabled: true });
+    })).toEqual({ label: "New Window", accelerator: binding, enabled: true });
     await page.locator("textarea").fill("Keep typing here");
     await page.locator("textarea").focus();
-    await page.evaluate(() => { window.__sourceDocument = window.__windowDocument; window.__nKeys = 0; addEventListener("keydown", event => { if (event.key.toLowerCase() === "n") window.__nKeys++; }); });
+    await page.evaluate(() => { window.__sourceDocument = window.__windowDocument; window.__unhandledKeys = 0; addEventListener("keydown", () => { window.__unhandledKeys++; }); });
     const next = app.waitForEvent("window");
-    expect(await press(app, id, "N")).toBe(true);
+    expect(await press(app, id, key, { modifiers })).toBe(true);
     const extraPage = await next;
     await extraPage.waitForURL(fixture.url);
     await ready(extraPage);
@@ -266,26 +276,59 @@ test("New Window and exact Ctrl+N create and focus one window without accelerato
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id)).toBe(extraId);
     expect(await windowCount(app)).toBe(2);
     await focus(app, id);
-    expect(await press(app, id, "N", { repeat: true })).toBe(true);
-    for (const modifier of ["shift", "alt", "meta"]) expect(await press(app, id, "N", { modifiers: ["control", modifier] })).toBe(false);
+    expect(await press(app, id, key, { modifiers, repeat: true })).toBe(true);
+    const additional = ["shift", "alt", "meta"].filter(modifier => !modifiers.includes(modifier));
+    for (const modifier of additional) expect(await press(app, id, key, { modifiers: [...modifiers, modifier] })).toBe(false);
+    if (binding !== "Control+N") expect(await press(app, id, "N")).toBe(false);
+    expect(await app.evaluate(({ BrowserWindow }, { id, key, modifiers }) => {
+      const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+      BrowserWindow.fromId(id).webContents.emit("before-input-event", event, {
+        type: "keyDown", key, control: true, alt: modifiers.includes("alt"), shift: modifiers.includes("shift"), meta: false, isComposing: true,
+      });
+      return event.defaultPrevented;
+    }, { id, key, modifiers })).toBe(false);
     await page.waitForTimeout(200);
     expect(await windowCount(app)).toBe(2);
-    expect(await page.evaluate(() => window.__nKeys)).toBe(3);
+    expect(await page.evaluate(() => window.__unhandledKeys)).toBe(additional.length + Number(binding !== "Control+N"));
     await expect(page.locator("textarea")).toHaveValue("Keep typing here");
     expect(await page.evaluate(() => window.__sourceDocument === window.__windowDocument)).toBe(true);
     const menuWindow = await newWindow(app, fixture, id);
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id)).toBe(menuWindow.id);
     expect(await windowCount(app)).toBe(3);
-    expect(await app.evaluate(({ globalShortcut }) => ({
+    expect(await app.evaluate(({ globalShortcut }, binding) => ({
       attempts: Object.keys(global.__windowsFixture.shortcuts),
-      registered: ["Control+N", "CommandOrControl+N"].some(key => globalShortcut.isRegistered(key)),
+      registered: [binding, "Control+N", "CommandOrControl+N"].some(key => globalShortcut.isRegistered(key)),
       trays: global.__windowsFixture.trays,
-    }))).toEqual({ attempts: ["CommandOrControl+Shift+Space"], registered: false, trays: 1 });
+    }), binding)).toEqual({ attempts: [showShortcut], registered: false, trays: 1 });
+    if (key === "?") {
+      await focus(app, id);
+      // Remove only input interception to prove the native shifted-punctuation
+      // accelerator activates, independently of the matcher and menu label.
+      await app.evaluate(({ BrowserWindow }, id) => {
+        const wc = BrowserWindow.fromId(id).webContents;
+        wc.__fixtureInputListeners = wc.listeners("before-input-event");
+        for (const listener of wc.__fixtureInputListeners) wc.removeListener("before-input-event", listener);
+      }, id);
+      try {
+        const native = app.waitForEvent("window");
+        expect(await press(app, id, key, { modifiers })).toBe(false);
+        const nativePage = await native;
+        await nativePage.waitForURL(fixture.url);
+        await ready(nativePage);
+        expect(await windowCount(app)).toBe(4);
+      } finally {
+        await app.evaluate(({ BrowserWindow }, id) => {
+          const wc = BrowserWindow.fromId(id).webContents;
+          for (const listener of wc.__fixtureInputListeners) wc.on("before-input-event", listener);
+          delete wc.__fixtureInputListeners;
+        }, id);
+      }
+    }
   });
 });
 
-for (const state of ["sign-in", "failed-load"]) test(`New Window is a native shell action on ${state}`, async () => {
-  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture }) => {
+for (const custom of [false, true]) for (const state of ["sign-in", "failed-load"]) test(`${custom ? "remapped" : "default"} New Window is a native shell action on ${state}`, async () => {
+  await withApp("chat-actions-fixture.html", { settings: custom ? { shortcuts: CUSTOM_SHORTCUTS } : {} }, async ({ app, page, id, fixture }) => {
     if (state === "sign-in") {
       await page.goto(`${fixture.altUrl}auth/login`);
       await page.evaluate(() => { document.body.innerHTML = '<form><input aria-label="Sign-in email"></form>'; window.__signInDocument = true; });
@@ -298,7 +341,7 @@ for (const state of ["sign-in", "failed-load"]) test(`New Window is a native she
     await focus(app, id);
     expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("new-window").enabled)).toBe(true);
     const next = app.waitForEvent("window");
-    expect(await press(app, id, "N")).toBe(true);
+    expect(await press(app, id, "N", { modifiers: custom ? ["control", "alt"] : ["control"] })).toBe(true);
     const extra = await next;
     await extra.waitForURL(fixture.url);
     await ready(extra);
@@ -310,8 +353,8 @@ for (const state of ["sign-in", "failed-load"]) test(`New Window is a native she
   });
 });
 
-test("Home, Codex and temporary chat shortcuts only change the receiving window", async () => {
-  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture }) => {
+for (const custom of [false, true]) test(`${custom ? "remapped" : "default"} page shortcuts only change the receiving window`, async () => {
+  await withApp("chat-actions-fixture.html", { settings: custom ? { shortcuts: CUSTOM_SHORTCUTS } : {} }, async ({ app, page, id, fixture }) => {
     await route(page, "/c/primary");
     await page.locator("textarea").fill("Primary draft");
     await page.evaluate(() => { window.__sourceDocument = window.__windowDocument; });
@@ -329,12 +372,12 @@ test("Home, Codex and temporary chat shortcuts only change the receiving window"
         return execute(script, ...args);
       };
     }, extra.id);
-    await press(app, extra.id, "X", { modifiers: ["alt"] });
+    await press(app, extra.id, custom ? "C" : "X", { modifiers: ["alt"] });
     await expect(extra.page.getByRole("heading", { name: "Codex", exact: true })).toBeVisible();
-    await press(app, extra.id, "Q", { modifiers: ["alt"] });
+    await press(app, extra.id, custom ? "H" : "Q", { modifiers: ["alt"] });
     await expect(extra.page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await extra.page.locator("textarea").focus();
-    await press(app, extra.id, "T");
+    await press(app, extra.id, "T", { modifiers: custom ? ["control", "alt"] : ["control"] });
     await expect(extra.page.getByRole("heading", { name: "Temporary chat", exact: true })).toBeVisible();
     expect(await extra.page.evaluate(() => window.__actionCounts)).toMatchObject({ codex: 1, home: 1, temporary: 1, newChat: 0, submitted: 0 });
     await expect(page.locator("textarea")).toHaveValue("Primary draft");
@@ -342,9 +385,16 @@ test("Home, Codex and temporary chat shortcuts only change the receiving window"
     expect(await page.evaluate(() => window.__sourceDocument === window.__windowDocument)).toBe(true);
     expect(await page.evaluate(() => window.__actionCounts)).toMatchObject({ home: 0, codex: 0, temporary: 0, submitted: 0 });
     await focus(app, id);
-    await press(app, id, "X", { modifiers: ["alt"] });
+    await press(app, id, custom ? "C" : "X", { modifiers: ["alt"] });
     await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeVisible();
     await expect(extra.page.getByRole("heading", { name: "Temporary chat", exact: true })).toBeVisible();
+    await press(app, id, "P", { modifiers: custom ? ["control", "alt"] : ["alt"] });
+    await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+    await press(app, id, custom ? "Y" : "S", { modifiers: ["alt"] });
+    await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.__actionCounts)).toMatchObject({ projects: 1, schedule: 1, projectsHeading: 0 });
+    await expect(extra.page.getByRole("heading", { name: "Temporary chat", exact: true })).toBeVisible();
+    expect(await extra.page.evaluate(() => window.__actionCounts)).toMatchObject({ projects: 0, schedule: 0 });
   });
 });
 
@@ -376,8 +426,8 @@ test("a pending temporary-chat confirmation keeps its target and does not block 
   });
 });
 
-test("Settings uses the menu owner or focused window and background navigation cannot change enablement", async () => {
-  await withApp("settings-navigation-fixture.html", {}, async ({ app, page, id, fixture }) => {
+for (const custom of [false, true]) test(`${custom ? "remapped" : "default"} Settings uses the menu owner or focused window and background navigation cannot change enablement`, async () => {
+  await withApp("settings-navigation-fixture.html", { settings: custom ? { shortcuts: CUSTOM_SHORTCUTS } : {} }, async ({ app, page, id, fixture }) => {
     await page.locator("#prompt-textarea").fill("Primary draft");
     await page.evaluate(() => { window.__sourceDocument = window.__windowDocument; });
     const extra = await newWindow(app, fixture, id);
@@ -395,7 +445,7 @@ test("Settings uses the menu owner or focused window and background navigation c
     await extra.page.goBack();
     await focus(app, extra.id);
     await extra.page.locator("#composer-input").focus();
-    await press(app, extra.id, ",");
+    await press(app, extra.id, ",", { modifiers: custom ? ["control", "alt"] : ["control"] });
     await expect(extra.page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
     await extra.page.goBack();
     await clickMenuItem(app, "ChatGPT Settings");
@@ -404,6 +454,8 @@ test("Settings uses the menu owner or focused window and background navigation c
     await extra.page.goto(fixture.altUrl);
     await focus(app, extra.id);
     await expect.poll(enabled).toBe(false);
+    expect(await press(app, extra.id, ",", { modifiers: custom ? ["control", "alt"] : ["control"] })).toBe(false);
+    expect(extra.page.url()).toBe(fixture.altUrl);
     await page.goto(`${fixture.url}background-primary`);
     await expect.poll(enabled).toBe(false);
     await focus(app, id);
@@ -420,7 +472,7 @@ test("Settings uses the menu owner or focused window and background navigation c
 });
 
 test("spellcheck, Vimium and existing shared zoom apply to all current and future windows", async () => {
-  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture, profile }) => {
+  await withApp("chat-actions-fixture.html", { settings: { shortcuts: CUSTOM_SHORTCUTS } }, async ({ app, page, id, fixture, profile }) => {
     const extra = await newWindow(app, fixture, id);
     await focus(app, extra.id);
     await clickMenuItem(app, "Spellcheck", { checked: true }, extra.id);
@@ -431,8 +483,11 @@ test("spellcheck, Vimium and existing shared zoom apply to all current and futur
     }
     await clickZoomItem(app, "Zoom In", extra.id);
     for (const target of [id, extra.id]) await expect.poll(() => getZoomFactor(app, target)).toBeCloseTo(1.35, 5);
+    expect(await press(app, extra.id, "-")).toBe(false);
+    for (const target of [id, extra.id]) await expect.poll(() => getZoomFactor(app, target)).toBeCloseTo(1.25, 5);
+    await clickZoomItem(app, "Zoom In", extra.id);
     await clickMenuItem(app, "Save Settings", undefined, extra.id);
-    expect(profile.readSettings()).toMatchObject({ spellCheckEnabled: true, vimiumNavigationEnabled: true, zoomFactor: 1.35 });
+    expect(profile.readSettings()).toMatchObject({ spellCheckEnabled: true, vimiumNavigationEnabled: true, zoomFactor: 1.35, shortcuts: CUSTOM_SHORTCUTS });
     const future = await newWindow(app, fixture, extra.id);
     await expect(future.page.locator("textarea")).toHaveAttribute("spellcheck", "true");
     expect(await future.page.evaluate(() => window.__specShellVimiumNavigation.isEnabled())).toBe(true);
@@ -443,6 +498,43 @@ test("spellcheck, Vimium and existing shared zoom apply to all current and futur
       await expect(current.locator("textarea")).toHaveAttribute("spellcheck", "false");
       await expect.poll(() => current.evaluate(() => window.__specShellVimiumNavigation.isEnabled())).toBe(false);
     }
+  });
+});
+
+test("Refresh, close-to-tray and New Window retain startup bindings after an external edit", async () => {
+  await withApp("chat-actions-fixture.html", { settings: { showShortcut: "Control+Alt+G", shortcuts: CUSTOM_SHORTCUTS } }, async ({ app, page, id, fixture, profile }) => {
+    const edited = { ...CUSTOM_SHORTCUTS, newWindow: "Control+Alt+M", settings: "Control+Alt+O", projects: "Control+Alt+J" };
+    fs.writeFileSync(profile.settingsPath, JSON.stringify({ ...profile.readSettings(), shortcuts: edited }));
+    await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).close(), id);
+    expect(page.isClosed()).toBe(false);
+    expect(await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).isVisible(), id)).toBe(false);
+    await focus(app, id);
+    const refreshed = page.waitForEvent("load");
+    await clickMenuItem(app, "Refresh", undefined, id);
+    await refreshed;
+    await ready(page);
+    expect(await press(app, id, "J", { modifiers: ["control", "alt"] })).toBe(false);
+    expect(await press(app, id, "P", { modifiers: ["control", "alt"] })).toBe(true);
+    await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+    expect(await press(app, id, "M", { modifiers: ["control", "alt"] })).toBe(false);
+    const next = app.waitForEvent("window");
+    expect(await press(app, id, "N", { modifiers: ["control", "alt"] })).toBe(true);
+    const extra = await next;
+    await extra.waitForURL(fixture.url);
+    await ready(extra);
+    const extraId = await windowId(app, extra);
+    await focus(app, extraId);
+    expect(await press(app, extraId, "J", { modifiers: ["control", "alt"] })).toBe(false);
+    expect(await press(app, extraId, "P", { modifiers: ["control", "alt"] })).toBe(true);
+    await expect(extra.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+    expect(await press(app, extraId, "O", { modifiers: ["control", "alt"] })).toBe(false);
+    expect(await press(app, extraId, ",", { modifiers: ["control", "alt"] })).toBe(true);
+    await expect(extra.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    expect(await app.evaluate(({ Menu }) => ["new-window", "chatgpt-settings"].map(id => Menu.getApplicationMenu().getMenuItemById(id).accelerator))).toEqual(["Control+Alt+N", "Control+Alt+,"]);
+    expect(await windowCount(app)).toBe(2);
+    await clickMenuItem(app, "Save Settings");
+    expect(profile.readSettings()).toMatchObject({ showShortcut: "Control+Alt+G", shortcuts: CUSTOM_SHORTCUTS });
+    expect(await app.evaluate(() => Object.keys(global.__windowsFixture.shortcuts))).toEqual(["Control+Alt+G"]);
   });
 });
 
@@ -567,7 +659,7 @@ test("without a tray closing the primary promotes its survivor and the final clo
 });
 
 for (const action of ["shortcut", "application menu", "tray menu"]) test(`explicit Quit from ${action} closes extra and hidden primary windows`, async () => {
-  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture }) => {
+  await withApp("chat-actions-fixture.html", { settings: { shortcuts: CUSTOM_SHORTCUTS } }, async ({ app, page, id, fixture }) => {
     const extra = await newWindow(app, fixture, id);
     await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).hide(), id);
     await focus(app, extra.id);

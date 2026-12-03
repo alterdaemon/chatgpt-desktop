@@ -1,29 +1,47 @@
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { test, expect } = require("@playwright/test");
 const { ensureAuthenticatedProfile, profileEnv } = require("../helpers/warm-live-profile");
 const { readLiveUserAgentMode } = require("../helpers/live-user-agent");
 
-test("shared windows and window-local shortcuts operate the real signed-in UI", async () => {
+test("custom window-local shortcuts and shared windows operate the real signed-in UI", async () => {
   const projectRoot = path.resolve(__dirname, "../..");
   const profileRoot = process.env.SPECSHELL_LIVE_PROFILE || path.join(projectRoot, "..", "internal", "specshell-live-profile");
   await ensureAuthenticatedProfile(profileRoot);
-  const expectedMode = readLiveUserAgentMode(profileEnv(profileRoot).XDG_CONFIG_HOME);
+  const retainedEnv = profileEnv(profileRoot);
+  const expectedMode = readLiveUserAgentMode(retainedEnv.XDG_CONFIG_HOME);
   expect(["browser", "native"]).toContain(expectedMode);
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "specshell-settings-audit-"));
+  const internalRoot = path.join(projectRoot, "..", "internal");
+  fs.mkdirSync(internalRoot, { recursive: true, mode: 0o700 });
+  const temporary = fs.mkdtempSync(path.join(internalRoot, "settings-audit-"));
+  const configRoot = path.join(temporary, "config");
+  const settingsPath = path.join(configRoot, "specshell", "settings.json");
   const output = path.join(temporary, "result.json");
+  // Independently specified test bindings, never obtained from the production
+  // defaults/parser. The helper owns its corresponding explicit input events.
+  const shortcuts = {
+    newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Control+Alt+H",
+    codex: "Control+Alt+X", projects: "Control+Alt+P", schedule: "Control+Alt+S",
+    temporary: "Control+Alt+T",
+  };
   try {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
+    // Copy only the selected non-secret identity preference, not settings,
+    // scripts, styles, cookies or credentials from the supplied live profile.
+    fs.writeFileSync(settingsPath, JSON.stringify({ userAgentMode: expectedMode, shortcuts }), { mode: 0o600 });
     const status = await new Promise((resolve, reject) => {
       const child = spawn(require("electron"), [path.join(projectRoot, "test/helpers/live-settings-main.js")], {
-        env: { ...process.env, ...profileEnv(profileRoot), SETTINGS_AUDIT_OUT: output },
+        env: { ...process.env, ...retainedEnv, XDG_CONFIG_HOME: configRoot, SETTINGS_AUDIT_OUT: output },
         stdio: "ignore",
       });
       const timer = setTimeout(() => child.kill("SIGKILL"), 400000);
       child.once("error", error => { clearTimeout(timer); reject(error); });
       child.once("exit", code => { clearTimeout(timer); resolve(code); });
     });
+    const savedSettings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    expect(savedSettings.shortcuts).toEqual(shortcuts);
+    expect(savedSettings.userAgentMode).toBe(expectedMode);
     expect(fs.existsSync(output), "The debugger-free Settings audit produced no structural result.").toBe(true);
     const result = JSON.parse(fs.readFileSync(output, "utf8"));
     // Include only structural reports and known fixed categories in failures;
@@ -70,8 +88,14 @@ test("shared windows and window-local shortcuts operate the real signed-in UI", 
     expect(result.navigation.map(check => check.name)).toEqual(["home", "codex"]);
     for (const check of result.navigation) {
       if (check.available) expect(check.clicks, check.name).toBe(1);
-      else expect(check.unchanged, `${check.name} is unavailable in this account variant; no substitute action`).toBe(true);
+      else {
+        expect(check.unchanged, `${check.name} is unavailable in this account variant; no substitute action`).toBe(true);
+        test.info().annotations.push({ type: "live-control-unavailable", description: `${check.name}: available-control flow not verified` });
+        console.warn(`Live ${check.name} control unavailable; available-control flow not verified.`);
+      }
       expect(check.sameDocument).toBe(true);
+      expect(check.fontPreserved).toBe(true);
+      expect(check.zoomPreserved).toBe(true);
     }
     expect(result.hintReturns).toHaveLength(2);
     for (const hint of result.hintReturns) {
