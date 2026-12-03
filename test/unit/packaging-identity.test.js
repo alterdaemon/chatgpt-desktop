@@ -63,16 +63,35 @@ test("active release metadata, executable paths and diagnostic artifact names al
   const setup = read(`${directory}/setup-flatpak.sh`);
   const diagnosticBuilder = read("diagnostics/rendering/build.js");
   const pkg = JSON.parse(read("package.json"));
+  const changelogReleases = [...read("CHANGELOG.md").matchAll(/^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/gm)]
+    .map(([, version, date]) => ({ version, date }));
+  const metadataReleases = [...metainfo.matchAll(/<release version="([^"]+)" date="([^"]+)"/g)]
+    .map(([, version, date]) => ({ version, date }));
 
-  assert.equal(pkg.version, "2.1.1");
+  assert.ok(changelogReleases.length > 0, "Changelog must contain dated releases");
+  assert.equal(metadataReleases.length, [...metainfo.matchAll(/<release\b/g)].length,
+    "Every Flatpak release must have a version and date");
+  assert.equal(changelogReleases[0].version, pkg.version, "Changelog must start with the canonical package version");
+  // Official Flatpak packaging began with this historical release. Preserve
+  // every subsequent changelog entry without pinning the current delivery.
+  const firstFlatpakRelease = changelogReleases.findIndex(release => release.version === "1.5.0");
+  assert.ok(firstFlatpakRelease >= 0, "Changelog must retain the first Flatpak release");
+  assert.deepEqual(metadataReleases, changelogReleases.slice(0, firstFlatpakRelease + 1),
+    "Flatpak release versions, dates and complete history must match the changelog");
+  for (const [index, release] of changelogReleases.entries()) {
+    assert.match(release.version, /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
+    assert.equal(new Date(`${release.date}T00:00:00Z`).toISOString().slice(0, 10), release.date,
+      `Invalid release date for ${release.version}`);
+    if (index === 0) continue;
+    const previous = changelogReleases[index - 1];
+    const parts = release.version.split(".").map(Number);
+    const difference = previous.version.split(".").map((part, position) => Number(part) - parts[position])
+      .find(value => value !== 0);
+    assert.ok(difference > 0, `Release versions must be unique and newest first: ${previous.version}, ${release.version}`);
+    assert.ok(previous.date >= release.date, `Release dates must be newest first: ${previous.version}, ${release.version}`);
+  }
   assert.match(metainfo, /<project_license>Apache-2\.0<\/project_license>/);
-  assert.ok(metainfo.includes(`<release version="${pkg.version}" date="2026-12-03">`));
-  assert.ok(metainfo.indexOf('<release version="2.1.1"') < metainfo.indexOf('<release version="2.1.0"'));
-  assert.ok(metainfo.indexOf('<release version="2.1.0"') < metainfo.indexOf('<release version="2.0.0"'));
-  assert.ok(metainfo.indexOf('<release version="2.0.0"') < metainfo.indexOf('<release version="1.11.1"'));
-  assert.ok(metainfo.includes('<release version="1.11.1" date="2026-11-29">'));
   assert.match(metainfo, /Add optional Performance mode, Off by default, applied after fully quitting and reopening\./);
-  assert.deepEqual([...metainfo.matchAll(/<release version="([^"]+)"/g)].map(match => match[1]), ["2.1.1", "2.1.0", "2.0.0", "1.11.1", "1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0"]);
   assert.ok(manifest.includes(`cp -a dist/linux-unpacked/. /app/lib/${appId}/`));
   const installedSources = [...manifest.matchAll(/^\s+- install -Dm(?:755|644) (\S+) /gm)].map(match => match[1]);
   assert.equal(installedSources.length, 4);

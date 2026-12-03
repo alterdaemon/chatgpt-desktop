@@ -1,7 +1,7 @@
 {
   "name": "specshell",
   "productName": "specShell",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Unofficial desktop client for ChatGPT",
   "homepage": "https://github.com/specArchitect/specShell",
   "main": "main.js",
@@ -18,6 +18,7 @@
     "dev": "electron .",
     "build:linux:dir": "electron-builder --linux dir --publish never",
     "build:linux": "electron-builder --linux --publish never",
+    "build:checksums": "node scripts/release-metadata.cjs --checksums",
     "build:diagnostic": "node diagnostics/rendering/build.js",
     "setup:flatpak": "./packaging/flatpak/release/setup-flatpak.sh",
     "build:flatpak:release": "./packaging/flatpak/release/build-flatpak.sh",
@@ -29,6 +30,7 @@
     "test:unit": "node --test test/unit/*.test.js",
     "test:integration": "xvfb-run -a npx playwright test --project=integration",
     "test:live": "xvfb-run -a npx playwright test --project=live",
+    "test:packages": "xvfb-run -a node test/helpers/package-smoke.cjs",
     "test": "npm run test:unit && npm run test:integration && npm run test:live",
     "release:linux": "npm run build:linux",
     "release:flatpak": "npm run build:flatpak:release"

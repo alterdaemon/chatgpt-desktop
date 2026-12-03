@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.1.2" date="2026-12-03">
+      <description>
+        <p>Check built packages with isolated profiles and automatic cleanup. Verify release downloads before publication and include complete dated changelog notes.</p>
+      </description>
+    </release>
     <release version="2.1.1" date="2026-12-03">
       <description>
         <p>Customize the seven application shortcuts in the existing settings file, with editable defaults populated automatically. Fully quit before editing, then reopen to apply the bindings.</p>

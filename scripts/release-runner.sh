@@ -104,12 +104,16 @@ down() {
     shopt -s nullglob dotglob
     for entry in "$state"/*; do
       name=${entry##*/}
-      [[ $name == actions-runner.tar.gz || $name == tool-cache || $name =~ ^runner-[0-9]+$ ]] || {
+      [[ $name == actions-runner.tar.gz || $name =~ ^runner-[0-9]+$ ]] || {
         echo "Unexpected files in runner staging; refusing cleanup." >&2; exit 1;
       }
     done
     rm -r -- "$state"
   ' "$STATE_DIR" || return 1
+  rows=$(owned_rows) || return 1
+  routing=$(routing_value) || return 1
+  [[ -z $rows && -z $routing ]] || die 'Runner teardown is incomplete.'
+  [[ $(gh api "repos/$repository/actions/permissions/fork-pr-contributor-approval" --jq .approval_policy) == first_time_contributors ]] || die 'Approval policy was not restored.'
   echo "Release runners removed; routing cleared and normal approval policy restored."
 }
 
@@ -131,6 +135,7 @@ up() {
     [[ $ID == debian && $(uname -m) == x86_64 && $(node --version) == v24.* ]] || {
       echo "Expected the prepared Debian x86_64 / Node 24 build environment." >&2; exit 1;
     }
+    npm --version >/dev/null
     for tool in curl tar sha256sum xvfb-run; do command -v "$tool" >/dev/null; done
     mkdir -p "$(dirname "$state")"
   ' "$STATE_DIR"
@@ -142,7 +147,6 @@ up() {
   remote '
     set -eu
     state=$1 version=$2 digest=$3
-    mkdir -m 700 "$state/tool-cache"
     curl --fail --location --silent --show-error \
       "https://github.com/actions/runner/releases/download/v$version/actions-runner-linux-x64-$version.tar.gz" \
       --output "$state/actions-runner.tar.gz"
@@ -178,7 +182,7 @@ SETUP
     state=$1 jobs=$2
     for ((index=1; index<=jobs; index++)); do
       directory="$state/runner-$index"
-      mkdir -m 700 "$directory/npm-cache" "$directory/tmp"
+      mkdir -m 700 "$directory/npm-cache" "$directory/tool-cache" "$directory/tmp"
       nohup bash -c '\''
         set -eu
         directory=$1 state=$2
@@ -186,8 +190,8 @@ SETUP
         exec 9< "$directory/tmp"
         export TMPDIR="/proc/$$/fd/9"
         export NPM_CONFIG_CACHE="$directory/npm-cache"
-        export RUNNER_TOOL_CACHE="$state/tool-cache"
-        export AGENT_TOOLSDIRECTORY="$state/tool-cache"
+        export RUNNER_TOOL_CACHE="$directory/tool-cache"
+        export AGENT_TOOLSDIRECTORY="$directory/tool-cache"
         export ACTIONS_RUNNER_HOOK_JOB_STARTED="$directory/job-started.sh"
         export PLAYWRIGHT_NO_COPY_PROMPT=1
         status=0
@@ -209,9 +213,119 @@ SETUP
   return 1
 }
 
+release() (
+  set -Eeuo pipefail
+  cd "$ROOT"
+  [[ -z $(git status --porcelain --untracked-files=all) ]] || die 'Commit the release candidate first.'
+  local branch version tag remote_url remote_refs run_id= status
+  local dispatch=none lookup_failed=false run_completed=false
+  branch=$(git branch --show-current)
+  [[ -n $branch && $branch == "$(gh repo view "$repository" --json defaultBranchRef --jq .defaultBranchRef.name)" ]] || die 'Release from the repository default branch.'
+  remote_url=$(git remote get-url origin)
+  [[ ${remote_url%.git} == "https://github.com/$repository" || ${remote_url%.git} == "git@github.com:$repository" ]] || die 'origin does not match the selected repository.'
+  version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Expected a stable semantic version.'
+  commit=$(git rev-parse HEAD)
+  tag="v$version" approved_ref="refs/tags/v$version"
+  remote_refs=$(git ls-remote origin "$approved_ref")
+  [[ -z $remote_refs ]] || die 'Release tag already exists remotely; never retarget it.'
+  if git show-ref --verify --quiet "$approved_ref"; then
+    [[ $(git rev-parse "$approved_ref^{commit}") == "$commit" ]] || die 'Local release tag points elsewhere.'
+  fi
+  up
+  find_release_run() {
+    local attempt candidate head
+    for ((attempt=0; attempt<30; attempt++)); do
+      if ! candidate=$(gh run list --repo "$repository" --workflow release.yml --commit "$commit" --branch "$tag" --event push --json databaseId \
+        --jq 'if length == 1 then .[0].databaseId elif length == 0 then empty else error("Ambiguous release workflow runs") end'); then
+        lookup_failed=true; return 1
+      fi
+      if [[ -n $candidate ]]; then
+        if [[ ! $candidate =~ ^[0-9]+$ ]] ||
+          ! head=$(gh run view "$candidate" --repo "$repository" --json headSha --jq .headSha) || [[ $head != "$commit" ]]; then
+          lookup_failed=true; return 1
+        fi
+        run_id=$candidate
+        return 0
+      fi
+      sleep 2
+    done
+    lookup_failed=true
+    return 1
+  }
+  preserve_release() {
+    printf '%s; preserving runners, routing and approval restrictions.\n' "$1" >&2
+    printf 'Inspect git ls-remote origin %q and gh run list --repo %q --workflow release.yml --commit %q --branch %q --event push.\n' "$approved_ref" "$repository" "$commit" "$tag" >&2
+    printf 'Confirm dispatch and cancel/wait for the exact run before running release-runner.sh down --repo %q. Do not push or rerun automatically.\n' "$repository" >&2
+  }
+  cleanup_release() {
+    status=$?
+    trap - EXIT INT TERM HUP
+    local run_status remote_commit
+    if [[ $dispatch != none && $run_completed != true ]]; then
+      if [[ $dispatch != accepted ]]; then
+        if ! remote_refs=$(git ls-remote origin "$approved_ref" "$approved_ref^{}"); then
+          preserve_release 'Cannot establish whether the tag push was accepted'; exit 1
+        fi
+        if ! remote_commit=$(awk -v ref="$approved_ref" '$2 == ref { direct=$1 } $2 == ref "^{}" { peeled=$1 } END { print peeled ? peeled : direct }' <<< "$remote_refs"); then
+          preserve_release 'Cannot resolve the remote tag commit'; exit 1
+        fi
+        if [[ $remote_commit == "$commit" ]]; then
+          dispatch=accepted
+        elif [[ -z $remote_refs && $dispatch == failed ]]; then
+          dispatch=unaccepted
+        else
+          preserve_release 'Tag dispatch is uncertain or the remote tag does not match'; exit 1
+        fi
+      fi
+      if [[ $dispatch == accepted ]]; then
+        if [[ -z $run_id ]] && { [[ $lookup_failed == true ]] || ! find_release_run; }; then
+          preserve_release 'Cannot resolve exactly one approved Release run'; exit 1
+        fi
+        if ! run_status=$(gh run view "$run_id" --repo "$repository" --json status --jq .status); then
+          preserve_release 'Cannot read the approved Release run status'; exit 1
+        fi
+        case $run_status in
+          completed) ;;
+          queued|in_progress|requested|waiting|pending)
+            if gh run cancel "$run_id" --repo "$repository"; then
+              gh run watch "$run_id" --repo "$repository" --interval 10 >/dev/null || true
+            fi
+            # Cancellation can lose a race with completion; only a terminal read permits teardown.
+            if ! run_status=$(gh run view "$run_id" --repo "$repository" --json status --jq .status) || [[ $run_status != completed ]]; then
+              preserve_release 'The approved Release run is not confirmed complete'; exit 1
+            fi;;
+          *) preserve_release 'The approved Release run returned an unknown status'; exit 1;;
+        esac
+      fi
+    fi
+    down || status=1
+    exit "$status"
+  }
+  trap cleanup_release EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+  git push origin "$branch"
+  if ! git show-ref --verify --quiet "$approved_ref"; then git tag "$tag" "$commit"; fi
+  dispatch=pending
+  if git push origin "$approved_ref"; then
+    dispatch=accepted
+  else
+    status=$?; dispatch=failed; exit "$status"
+  fi
+  # Observe workflow registration; never rerun a failed workflow automatically.
+  find_release_run || die 'Release workflow could not be resolved safely; inspect the tag event.'
+  if ! gh run watch "$run_id" --repo "$repository" --exit-status --interval 10; then
+    gh run view "$run_id" --repo "$repository" --log-failed >&2 || true
+    exit 1
+  fi
+  run_completed=true
+  gh release view "$tag" --repo "$repository" --json url --jq .url
+)
+
 main() {
-  local action=${1:-} ref= repository= commit= jobs=3 flag auth
-  [[ $action == up || $action == down ]] || die 'Usage: release-runner.sh up --repo owner/name --ref branch-or-tag --sha commit [--jobs 3] | down [--repo owner/name]'
+  local action=${1:-} ref= repository= commit= jobs=1 flag auth
+  [[ $action == up || $action == down || $action == release ]] || die 'Usage: release-runner.sh release [--repo owner/name] | up --repo owner/name --ref tag --sha commit [--jobs 1] | down [--repo owner/name]'
   shift
   [[ -n ${RUNNER_EXEC:-} ]] || die 'RUNNER_EXEC is required: an argument prefix ending in bash -c for the prepared build environment.'
   read -r -a executor <<< "$RUNNER_EXEC"
@@ -220,6 +334,7 @@ main() {
   while (($#)); do
     flag=$1; shift
     (($#)) || die "Missing value for $flag."
+    [[ $action != release || ( $flag != --ref && $flag != --sha ) ]] || die 'release derives its ref and SHA; omit --ref and --sha.'
     case $flag in
       --repo) repository=$1;; --ref) ref=$1;; --sha) commit=${1,,};; --jobs) jobs=$1;;
       *) die "Unknown option: $flag";;
@@ -233,12 +348,14 @@ main() {
   [[ $repository =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'Invalid repository.'
   local prefix="specshell-release-${repository//\//-}-" approved_ref=
   if [[ $action == down ]]; then down; return; fi
+  if [[ $action == release ]]; then release; return; fi
   [[ $commit =~ ^[0-9a-f]{40}$ && $jobs =~ ^([1-9]|1[0-9]|20)$ && -n $ref ]] || die 'up requires a full commit SHA, ref and 1-20 jobs.'
   case $ref in
     refs/heads/*|refs/tags/*) approved_ref=$ref;;
     v[0-9]*.[0-9]*.[0-9]*) approved_ref="refs/tags/$ref";;
-    *) approved_ref="refs/heads/$ref";;
+    *) die 'Only explicit release-tag refs are supported.';;
   esac
+  [[ $approved_ref == refs/tags/v* ]] || die 'Only release-tag pushes need a guarded runner.'
   [[ $approved_ref != *$'\n'* && $approved_ref != *$'\r'* ]] || die 'Invalid ref.'
   up
 }

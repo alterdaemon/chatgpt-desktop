@@ -41,7 +41,7 @@ test("current application resources contain only specShell-owned names", () => {
     "diagnostics/rendering/main.js", "diagnostics/rendering/preload.js", "diagnostics/rendering/build.js",
     "resources/examples/README.md", "resources/examples/styles/custom.css",
     "packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml",
-    "scripts/release-runner.sh", ".github/workflows/test.yml", ".github/workflows/release.yml",
+    "scripts/release-runner.sh", "scripts/release-metadata.cjs", ".github/workflows/release.yml",
   ]) {
     assert.doesNotMatch(read(name), /chatgpt-desktop|chatgptDesktop|CHATGPT_DESKTOP|__chatgptRenderDiagnostics|ChatGPT Desktop|CHATGPT_TRUSTED_RUNNER|chatgpt-trusted-linux|chatgpt-release-/, name);
   }
@@ -74,11 +74,12 @@ test("specShell identity is established before the native agent is read", () => 
   assert.match(warm, /app\.setPath\("userData", path\.join\(dataRoot, "specshell"\)\)/);
 });
 
-test("automatic workflows start only for release-tag pushes", () => {
-  for (const name of [".github/workflows/test.yml", ".github/workflows/release.yml"]) {
-    const triggers = read(name).match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
-    assert.equal(triggers?.trimEnd(), '  push:\n    tags:\n      - "v*"', name);
-  }
+test("one automatic release workflow starts only for release-tag pushes", () => {
+  assert.equal(fs.existsSync(path.join(root, ".github/workflows/test.yml")), false);
+  const workflow = read(".github/workflows/release.yml");
+  const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
+  assert.equal(triggers?.trimEnd(), '  push:\n    tags:\n      - "v*"');
+  assert.match(workflow, /^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n  cancel-in-progress: false$/m);
 });
 
 test("release publication remains gated by the complete test suite and build", () => {
@@ -89,21 +90,30 @@ test("release publication remains gated by the complete test suite and build", (
   assert.equal(require("../../package.json").scripts.test, "npm run test:unit && npm run test:integration && npm run test:live");
   assert.match(workflow, /^  build:\n    needs: test$/m);
   assert.match(workflow, /^  publish:\n    needs: build$/m);
+  assert.equal((workflow.match(/run: npm test$/gm) || []).length, 1);
+  const buildJob = workflow.slice(workflow.indexOf("  build:"), workflow.indexOf("  publish:"));
+  assert.match(buildJob, /run: npm run test:packages/);
+  assert(buildJob.indexOf("run: npm run test:packages") < buildJob.indexOf("Upload release artifacts"));
+  assert.doesNotMatch(buildJob, /secrets\./);
+  const publisher = workflow.slice(workflow.indexOf("  publish:"));
+  assert.doesNotMatch(publisher, /actions\/checkout|run: npm|run: node|generate_release_notes/);
+  assert.match(publisher, /'--verify-tag', '--draft'/);
+  for (const match of workflow.matchAll(/uses: ([^\s]+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);
 });
 
-test("trusted-runner routing recognizes only approved pushes in the new repository", () => {
-  const expression = read(".github/workflows/test.yml").match(/runs-on: \$\{\{ fromJSON\((.*)\) \}\}/)?.[1];
+test("trusted-runner routing recognizes only release-tag pushes in the approved repository", () => {
+  const expression = read(".github/workflows/release.yml").match(/runs-on: \$\{\{ fromJSON\((.*)\) \}\}/)?.[1];
   assert.ok(expression);
-  const github = { event_name: "push", repository: "specArchitect/specShell", ref: "refs/heads/main" };
+  const github = { event_name: "push", repository: "specArchitect/specShell", ref: "refs/tags/v8.4.2" };
   const route = (changes = {}, value = '["guarded"]') => JSON.parse(vm.runInNewContext(expression, {
     github: { ...github, ...changes }, vars: { SPECSHELL_TRUSTED_RUNNER: value },
     startsWith: (input, prefix) => input.startsWith(prefix),
   }));
   assert.deepEqual(route(), ["guarded"]);
-  assert.deepEqual(route({ ref: "refs/tags/v2.0.0" }), ["guarded"]);
+  assert.deepEqual(route({ ref: "refs/tags/v8.4.3" }), ["guarded"]);
   for (const changes of [
     { event_name: "pull_request" }, { repository: "other/specShell" },
-    { ref: "refs/heads/other" },
+    { ref: "refs/heads/main" }, { ref: "refs/heads/other" },
   ]) assert.deepEqual(route(changes), ["ubuntu-latest"]);
   assert.deepEqual(route({}, ""), ["ubuntu-latest"]);
 });

@@ -23,7 +23,7 @@ function instrument(profile, { tray = true } = {}) {
     const { EventEmitter } = require("events");
     const state = global.__windowsFixture = {
       trayAttempts: 0, trays: 0, shortcuts: {}, secondInstances: 0,
-      failedLoads: [], fullscreen: [], policyInstalls: {},
+      failedLoads: [], fullscreen: [], policyInstalls: {}, windowEvents: [],
     };
     const instrumented = Object.create(electron);
     Object.defineProperty(instrumented, "Tray", { value: class extends EventEmitter {
@@ -40,6 +40,11 @@ function instrument(profile, { tray = true } = {}) {
     electron.app.on("second-instance", () => { state.secondInstances++; });
     const sessions = new WeakSet();
     electron.app.on("browser-window-created", (_event, win) => {
+      const id = win.id;
+      for (const event of ["show", "hide", "focus", "blur", "closed"]) win.on(event, () => {
+        state.windowEvents.push({ event, id, focusedId: electron.BrowserWindow.getFocusedWindow()?.id ?? null, time: Date.now() });
+        if (state.windowEvents.length > 50) state.windowEvents.shift();
+      });
       const session = win.webContents.session;
       if (!sessions.has(session)) {
         sessions.add(session);
@@ -133,6 +138,24 @@ async function withApp(fixtureName, options, run) {
     await page.waitForURL(fixture.url);
     if (options.customized !== false) await ready(page);
     await run({ app, page, id: await windowId(app, page), profile, fixture, entry });
+  } catch (error) {
+    // Capture the first failing fixture run before teardown. Never enable
+    // debugger traces or collect authenticated/live page content here.
+    if (app) {
+      const state = await app.evaluate(({ BrowserWindow }) => ({
+        focusedId: BrowserWindow.getFocusedWindow()?.id ?? null,
+        windows: BrowserWindow.getAllWindows().map(win => ({
+          id: win.id, visible: win.isVisible(), focused: win.isFocused(), fullscreen: win.isFullScreen(),
+          loading: win.webContents.isLoading(), destroyed: win.webContents.isDestroyed(),
+        })),
+        events: global.__windowsFixture.windowEvents,
+        menuDispatches: globalThis.__fixtureMenuDispatches || [],
+        fullscreenRequests: global.__windowsFixture.fullscreen,
+        failedLoads: global.__windowsFixture.failedLoads,
+      })).catch(() => ({ unavailable: true }));
+      console.error(`WINDOWS_FIXTURE_STATE ${JSON.stringify(state)}`);
+    }
+    throw error;
   } finally {
     await app?.close().catch(() => {});
     await fixture.close();
@@ -544,31 +567,36 @@ test("Refresh, Hide, Show and Full Screen honor owner/focus before the primary f
     await page.locator("textarea").fill("Primary draft");
     await page.evaluate(() => { window.__refreshMarker = true; });
     await extra.page.evaluate(() => { window.__refreshMarker = true; });
-    await focus(app, extra.id);
     const loaded = extra.page.waitForEvent("load");
-    await clickMenuItem(app, "Refresh");
+    expect(await clickMenuItem(app, "Refresh", undefined, undefined, { focusedWindowId: extra.id }))
+      .toEqual({ label: "Refresh", ownerId: null, focusedId: extra.id });
     await loaded;
     await ready(extra.page);
     expect(await extra.page.evaluate(() => window.__refreshMarker)).toBeUndefined();
     expect(await page.evaluate(() => window.__refreshMarker)).toBe(true);
     await expect(page.locator("textarea")).toHaveValue("Primary draft");
-    await clickMenuItem(app, "Hide");
+    expect(await clickMenuItem(app, "Hide", undefined, undefined, { focusedWindowId: extra.id }))
+      .toEqual({ label: "Hide", ownerId: null, focusedId: extra.id });
     expect(await app.evaluate(({ BrowserWindow }, ids) => ids.map(id => BrowserWindow.fromId(id).isVisible()), [id, extra.id])).toEqual([true, false]);
-    await focus(app, id);
-    await clickMenuItem(app, "Show", undefined, extra.id);
+    expect(await clickMenuItem(app, "Show", undefined, extra.id, { focusedWindowId: id }))
+      .toEqual({ label: "Show", ownerId: extra.id, focusedId: id });
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id)).toBe(extra.id);
-    await clickZoomItem(app, "Full Screen");
+    expect(await clickZoomItem(app, "Full Screen", undefined, { focusedWindowId: extra.id }))
+      .toEqual({ label: "Full Screen", ownerId: null, focusedId: extra.id });
     expect(await app.evaluate(() => global.__windowsFixture.fullscreen.at(-1))).toEqual({ id: extra.id, value: true });
     await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).setFullScreen(false), extra.id);
-    await focus(app, id);
-    await clickZoomItem(app, "Full Screen", extra.id);
-    expect(await app.evaluate(() => global.__windowsFixture.fullscreen.at(-1))).toEqual({ id: extra.id, value: true });
+    expect(await clickZoomItem(app, "Full Screen", extra.id, { focusedWindowId: id }))
+      .toEqual({ label: "Full Screen", ownerId: extra.id, focusedId: id });
+    expect(await app.evaluate(() => global.__windowsFixture.fullscreen)).toEqual([
+      { id: extra.id, value: true }, { id: extra.id, value: false }, { id: extra.id, value: true },
+    ]);
     await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).setFullScreen(false), extra.id);
-    await clickMenuItem(app, "Hide", undefined, extra.id);
+    expect(await clickMenuItem(app, "Hide", undefined, extra.id, { focusedWindowId: id }))
+      .toEqual({ label: "Hide", ownerId: extra.id, focusedId: id });
     expect(await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).isVisible(), id)).toBe(true);
     await app.evaluate(({ BrowserWindow }) => { for (const win of BrowserWindow.getAllWindows()) win.hide(); });
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id || null)).toBeNull();
-    await clickMenuItem(app, "Show");
+    expect(await clickMenuItem(app, "Show", undefined, undefined, { focusedWindowId: null }))
+      .toEqual({ label: "Show", ownerId: null, focusedId: null });
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id)).toBe(id);
     expect(await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).isVisible(), extra.id)).toBe(false);
   });

@@ -4,7 +4,7 @@
 
 # specShell
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/test.yml?label=tests&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/test.yml) [![Build](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/release.yml?label=build&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/release.yml) [![Latest release](https://img.shields.io/github/v/release/specArchitect/specShell?color=007ec6&labelColor=2c3e50)](https://github.com/specArchitect/specShell/releases/latest) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6?labelColor=2c3e50)](LICENSE) [![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?labelColor=2c3e50)](#install)
+[![Tests and build](https://img.shields.io/github/actions/workflow/status/specArchitect/specShell/release.yml?label=tests%20%26%20build&labelColor=2c3e50)](https://github.com/specArchitect/specShell/actions/workflows/release.yml) [![Latest release](https://img.shields.io/github/v/release/specArchitect/specShell?color=007ec6&labelColor=2c3e50)](https://github.com/specArchitect/specShell/releases/latest) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6?labelColor=2c3e50)](LICENSE) [![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?labelColor=2c3e50)](#install)
 
 **The lightweight Linux desktop app for ChatGPT.**
 
@@ -48,6 +48,14 @@ The project stays intentionally transparent, Linux-focused, and easy to inspect.
 
 Supported platforms: Linux (`.AppImage`), Debian stable and Ubuntu (`.deb`), and Flatpak (`.flatpak`).
 
+Releases include a matching `.sha256` file for each package. Download the package and its checksum file into the same directory, then verify with:
+
+```bash
+sha256sum -c specshell_*.sha256
+```
+
+See the [changelog](CHANGELOG.md) for version history; each release also links to its tagged changelog.
+
 For the best cross-distro compatibility, use the `.AppImage`, which should run on most modern Linux distributions. The `.deb` package is distro-specific and intended for Debian stable and Ubuntu systems on `amd64`.
 
 ## Prerequisites (Debian stable / Ubuntu)
@@ -60,7 +68,8 @@ sudo apt install -y libnss3 libatk-bridge2.0-0 libgtk-3-0 libxss1 libasound2
 ## Install
 
 ```bash
-npm install
+npm ci
+npx install-electron --no
 ```
 
 ## Flatpak runtime prerequisites
@@ -279,6 +288,7 @@ Run tests on Linux using Node 24. Install the virtual display server once, then 
 ```bash
 sudo apt install -y xvfb
 npm ci
+npx install-electron --no
 npm test
 ```
 
@@ -287,6 +297,12 @@ npm test
 - `npm run test:unit` covers settings normalization, zoom clamping, the external URL policy, and user-script manifests. No display or network access is required.
 - `npm run test:integration` launches the sandboxed Electron app against a local fixture page and needs no account. It covers custom CSS and user-script injection, application menu actions, zoom limits, spellcheck, settings persistence and recovery from a damaged settings file, the Vimium-style navigation keys and link hint modes, and the renderer security boundaries.
 - `npm run test:live` signs in to ChatGPT and checks a real assistant reply. It needs an account and network access.
+
+After building all three Linux packages, `npm run test:packages` checks their launchers, bundled sources, security and shortcut defaults without an account. It needs `xvfb-run`, `xdotool` and the Flatpak prerequisites above; its temporary profiles and private Flatpak installation are cleaned automatically. Set `PACKAGE_DIRECTORY` to check packages outside `dist/`.
+
+`npm run build:checksums` generates a `.sha256` sidecar for each built package without GitHub access. The release pipeline generates and uploads these automatically.
+
+Release tags run one pipeline: the complete suite, package builds and launch checks, then publication with the complete changelog entry. Branch pushes and pull requests do not start release jobs.
 
 Playwright's test runner and CLI are installed through `@playwright/test`; use `npx playwright test --debug` for interactive diagnosis rather than a separate `playwright-cli` package.
 

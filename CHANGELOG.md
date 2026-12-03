@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.2] - 2026-12-03
+
+### Added
+
+- `npm run test:packages` checks built AppImage, Debian and Flatpak packages with isolated profiles and automatic cleanup.
+- Release packages include matching `.sha256` files for download verification and a link to the version's full changelog. Generate checksums locally with `npm run build:checksums`.
+
+### Fixed
+
+- Release downloads are launch-checked before publication, and release notes include the complete dated changelog entry.
+
 ## [2.1.1] - 2026-12-03
 
 ### Added
