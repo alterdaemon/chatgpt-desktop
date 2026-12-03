@@ -149,6 +149,7 @@ Current settings include:
 
 - `spellCheckEnabled`
 - `showShortcut`
+- `shortcuts`
 - `zoomFactor`
 - `vimiumNavigationEnabled`
 
@@ -208,6 +209,19 @@ On Flatpak desktops, global shortcut registration depends on desktop portal supp
 - `Ctrl+T`: switch temporary chat on or off. From a non-chat view, return home and enable temporary chat. ChatGPT's own confirmations are preserved.
 
 These shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.
+
+To change these defaults, fully quit the app, edit the existing `shortcuts` object in `~/.config/specshell/settings.json`, then reopen. For example (keep your other settings):
+
+```json
+{
+  "shortcuts": {
+    "newWindow": "Control+Alt+N",
+    "settings": "Control+Alt+,"
+  }
+}
+```
+
+Bindings use Electron accelerator syntax. Missing or invalid entries use defaults; duplicates or Quit/zoom conflicts reset the local shortcut map.
 
 When ChatGPT provides a sidebar usage indicator, its remaining percentage replaces the diamond without requiring hover, in the sidebar's own font. The original hover tooltip remains available; no extra requests are made and nothing runs while the page is idle.
 
